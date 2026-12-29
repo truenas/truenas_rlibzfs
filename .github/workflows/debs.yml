@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+#
+# Builds the Debian packages of the C library. Each push to main replaces those
+# of the prerelease main-nightly, whose manifest.json names them, as those of
+# the nightly releases of truenas/zfs and truenas/linux do:
+#   https://github.com/truenas/truenas_rlibzfs/releases/download/main-nightly/manifest.json
+name: Debian packages
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# A push waits for the one before it, so that the newest packages are the last to be published.
+concurrency:
+  group: debs-${{ github.event.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_NET_RETRY: "10"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The Debian release that TrueNAS is built on.
+    container: debian:trixie
+    steps:
+    - name: Install tools
+      run: |
+        echo 'Acquire::Retries "5";' >/etc/apt/apt.conf.d/80-retries
+        apt-get update
+        apt-get install -y --no-install-recommends ca-certificates devscripts git lintian
+
+    - uses: actions/checkout@v7
+
+    - name: Install build dependencies
+      run: apt-get build-dep -y --no-install-recommends ./
+
+    - name: Give each build a version of its own
+      env:
+        DEBEMAIL: dev@truenas.com
+        DEBFULLNAME: TrueNAS Engineering
+      run: |
+        dch --newversion "$(dpkg-parsechangelog -S Version)+truenas.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER" \
+          --distribution unstable "Nightly build of $GITHUB_SHA."
+
+    - name: Build
+      run: |
+        dpkg-buildpackage -us -uc -b
+        mkdir debs
+        mv ../*.deb ../*.buildinfo ../*.changes debs/
+
+    - name: Check with lintian
+      run: lintian --fail-on error,warning debs/*.changes
+
+    - name: Build a program with the packages
+      run: |
+        apt-get install -y --no-install-recommends ./debs/libtruenas-rlibzfs1_*.deb ./debs/libtruenas-rlibzfs-dev_*.deb
+        read -ra flags < <(pkg-config --cflags --libs truenas_rlibzfs)
+        cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -o /tmp/ctest tools/ctest/*.c "${flags[@]}"
+        /tmp/ctest
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: debs
+        path: debs/*.deb
+        if-no-files-found: error
+
+  publish:
+    name: publish
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: debs
+
+    - name: Describe the packages
+      run: |
+        sha256sum -- *.deb >SHA256SUMS
+        jq -n \
+          --arg branch "$GITHUB_REF_NAME" \
+          --arg commit "$GITHUB_SHA" \
+          --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          --arg version "$(dpkg-deb -f libtruenas-rlibzfs1_*.deb Version)" \
+          '{$branch, $commit, $date, $run_url, $version, debs: $ARGS.positional}' \
+          --args -- *.deb >manifest.json
+
+    - name: Replace the release
+      run: |
+        gh release delete main-nightly --cleanup-tag --yes || true
+        gh release create main-nightly --prerelease --target "$GITHUB_SHA" --title "Nightly build of main" \
+          --notes "The packages of $GITHUB_SHA. The next push to main replaces them." \
+          -- *.deb SHA256SUMS manifest.json

@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+#
+# What the headers in include/truenas_rlibzfs share. tests/header.rs has cbindgen 0.29.4
+# make each of them from the modules that it lists, and checks that those in git
+# are current. This writes them again:
+#
+#   TRUENAS_RLIBZFS_WRITE_HEADERS=1 cargo test -p truenas_rlibzfs_capi --test header
+language = "C"
+style = "tag"
+cpp_compat = true
+header = """/* SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS */
+/* SPDX-License-Identifier: MIT */
+/* A part of truenas_rlibzfs.h, which has the rules that every call keeps. */"""
+autogen_warning = "/* Made by cbindgen from crates/truenas_rlibzfs_capi/src. Do not edit it. */"
+sys_includes = ["stdbool.h", "stddef.h", "stdint.h"]
+no_includes = true
+usize_is_size_t = true
+documentation_style = "c99"
+tab_width = 4
+line_length = 100
+
+[parse]
+parse_deps = false

@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+Source: truenas-rlibzfs
+Section: libs
+Priority: optional
+Maintainer: TrueNAS Engineering <dev@truenas.com>
+# Debian's rustc is older than the workspace's rust-version, so debian/rules
+# installs that one with rustup. It and cargo download over HTTPS.
+Build-Depends: debhelper-compat (= 13),
+               ca-certificates,
+               libssl-dev,
+               pkgconf,
+               rustup
+Standards-Version: 4.7.2
+Homepage: https://github.com/truenas/truenas_rlibzfs
+Rules-Requires-Root: no
+
+Package: libtruenas-rlibzfs1
+Architecture: amd64
+Multi-Arch: same
+Depends: ${misc:Depends},
+         ${shlibs:Depends}
+Description: access to ZFS pools and resources - library
+ libtruenas_rlibzfs reads and changes ZFS pools, filesystems, volumes and
+ snapshots with the ioctls of the ZFS kernel module. It takes the place of
+ libzfs for programs on TrueNAS.
+ .
+ This package contains the shared library.
+
+Package: libtruenas-rlibzfs-dev
+Section: libdevel
+Architecture: amd64
+Multi-Arch: same
+Depends: libtruenas-rlibzfs1 (= ${binary:Version}),
+         ${misc:Depends}
+Description: access to ZFS pools and resources - development files
+ libtruenas_rlibzfs reads and changes ZFS pools, filesystems, volumes and
+ snapshots with the ioctls of the ZFS kernel module. It takes the place of
+ libzfs for programs on TrueNAS.
+ .
+ This package contains the headers and what a program needs to link with the
+ library.

@@ -325,6 +325,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "truenas_rlibzfs_capi"
+version = "0.1.0"
+dependencies = [
+ "truenas_rlibzfs",
+ "truenas_zfs_ioctl",
+]
+
+[[package]]
 name = "truenas_ros"
 version = "0.1.0"
 source = "git+https://github.com/truenas/truenas_ros?branch=master#e7e24cf57a358f492a0c95b570318563472c5d3b"

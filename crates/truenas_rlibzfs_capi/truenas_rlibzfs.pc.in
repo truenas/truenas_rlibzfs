@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+includedir=/usr/include
+libdir=@LIBDIR@
+
+Name: truenas_rlibzfs
+Description: Access to ZFS pools and resources
+Version: @VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -ltruenas_rlibzfs
