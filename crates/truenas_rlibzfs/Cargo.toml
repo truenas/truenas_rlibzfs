@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+[package]
+name = "truenas_rlibzfs"
+version = "0.1.0"
+description = "ZFS pools and resources as zpool and zfs show them, through the /dev/zfs ioctls, without libzfs"
+categories = ["filesystem", "os::linux-apis"]
+keywords = ["zfs", "ioctl", "truenas"]
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Typed flag sets for the request masks, matching truenas_ros, which already
+# depends on it.
+bitflags = "2.6"
+truenas_nvpair = { path = "../truenas_nvpair", version = "0.1.0" }
+# The ioctls themselves, which this crate turns into the model zpool and zfs
+# show.
+truenas_zfs_ioctl = { path = "../truenas_zfs_ioctl", version = "0.1.0" }
+# Random bytes for the salts of passphrases, from the same OpenSSL that libzfs
+# derives keys with, as truenas_ros_utils uses it. It links the system
+# libcrypto, so building needs libssl-dev.
+openssl = "0.10"
+# OpenSSL's SHA-1 functions, which hash on a context the caller holds, so that
+# PBKDF2 keeps its state in memfd_secret memory. OpenSSL's own PBKDF2 copies the
+# passphrase into its heap, and openssl's Sha1 keeps its context on the stack.
+openssl-sys = "0.9"
+
+# Opens files with openat2, so no symlink and no path swapped in after the
+# check is followed, and reads the mount table with listmount and statmount
+# instead of parsing procfs. Its `secrets` feature gives the memfd_secret
+# memory that key material and wrapping keys are held in.
+[dependencies.truenas_ros]
+git = "https://github.com/truenas/truenas_ros"
+branch = "master"
+default-features = false
+features = ["sync-fs", "mount", "secrets"]
+
+[dev-dependencies]
+# The fake kernel the unit tests run against.
+truenas_zfs_ioctl = { path = "../truenas_zfs_ioctl", version = "0.1.0", features = ["__testing"] }
+
+[features]
+# Exposes internals to the targets in fuzz/, which are not part of the API,
+# with the fake kernel they run against.
+__fuzz = ["truenas_zfs_ioctl/__testing"]
+# Lifts `non_exhaustive` from the public types, for a crate of this workspace
+# that maps every field and variant and is to stop building when one is added.
+__exhaustive = ["truenas_zfs_ioctl/__exhaustive"]
+
+[lints]
+workspace = true

@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+[package]
+name = "truenas_rlibzfs-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+truenas_nvpair = { path = "../crates/truenas_nvpair" }
+truenas_rlibzfs = { path = "../crates/truenas_rlibzfs", features = ["__fuzz"] }
+truenas_zfs_ioctl = { path = "../crates/truenas_zfs_ioctl", features = ["__fuzz"] }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "nvlist_unpack"
+path = "fuzz_targets/nvlist_unpack.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "history_record"
+path = "fuzz_targets/history_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "history_read"
+path = "fuzz_targets/history_read.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "error_log"
+path = "fuzz_targets/error_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inflate"
+path = "fuzz_targets/inflate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "resume_token"
+path = "fuzz_targets/resume_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "receive"
+path = "fuzz_targets/receive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_config"
+path = "fuzz_targets/import_config.rs"
+test = false
+doc = false
+bench = false
