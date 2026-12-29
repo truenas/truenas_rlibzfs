@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+[package]
+name = "truenas_zfs_ioctl"
+version = "0.1.0"
+description = "The ZFS /dev/zfs ioctls, sent as the kernel takes them, without libzfs"
+categories = ["filesystem", "os::linux-apis"]
+keywords = ["zfs", "ioctl", "truenas"]
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Typed flag sets for the request masks, matching truenas_ros, which already
+# depends on it.
+bitflags = "2.6"
+truenas_nvpair = { path = "../truenas_nvpair", version = "0.1.0" }
+
+# Opens the module's sysfs files beneath a held directory with openat2, so no
+# symlink and no path swapped in after the check is followed. Its `secrets`
+# feature gives the memfd_secret memory that the key ioctls' argument lists
+# are packed into, so a wrapping key never sits in ordinary memory.
+[dependencies.truenas_ros]
+git = "https://github.com/truenas/truenas_ros"
+branch = "master"
+default-features = false
+features = ["sync-fs", "secrets"]
+
+[features]
+# Exposes internals to the targets in fuzz/, which are not part of the API, and
+# the fake kernel they run against.
+__fuzz = ["__testing"]
+# Exposes a fake kernel and the command structure to the tests of crates built
+# on this one, which are not part of the API.
+__testing = []
+# Lifts `non_exhaustive` from the public types, for a crate of this workspace
+# that maps every field and variant and is to stop building when one is added.
+__exhaustive = []
+
+[dev-dependencies]
+# Itself with its fake kernel, for the tests in tests/ that run against it.
+truenas_zfs_ioctl = { path = ".", features = ["__testing"] }
+
+[lints]
+workspace = true
