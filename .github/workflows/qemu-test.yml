@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+#
+# Runs the tests of the ZFS crates as root and as nobody, and the C program as
+# root, in a VM with the kernel, ZFS and truenas_pylibzfs of each TrueNAS train.
+name: QEMU
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+  # The kernel, ZFS and truenas_pylibzfs change without a push to this repo.
+  schedule:
+  - cron: "17 6 * * 1"
+
+concurrency:
+  group: qemu-${{ github.event_name }}-${{ github.event.number || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_NET_RETRY: "10"
+  RUST_BACKTRACE: "1"
+  # Another value has the next run fetch the Debian image again.
+  IMAGE_VERSION: v1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  qemu:
+    name: live tests (${{ matrix.train }})
+    # The tests are built here and run on Debian 13, whose C library is older than that of Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        train: [ master, "27" ]
+    env:
+      TRAIN: ${{ matrix.train }}
+      RLIBZFS_VM_DIR: /tmp/rlibzfs-vm
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Install QEMU
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils jq libssl-dev pkg-config
+
+    - name: Let the runner use KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+          sudo tee /etc/udev/rules.d/99-kvm.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    - name: Install Rust
+      run: |
+        rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+        rustup toolchain install "$rust" --profile minimal --no-self-update
+        rustup default "$rust"
+
+    - name: Cache the Debian image
+      uses: actions/cache@v6
+      with:
+        path: /tmp/rlibzfs-vm/debian-13.qcow2
+        key: debian-13-generic-amd64-${{ env.IMAGE_VERSION }}
+
+    - name: Build the VM
+      timeout-minutes: 30
+      run: tools/vm/vm.sh setup
+
+    - name: Boot it
+      timeout-minutes: 15
+      run: tools/vm/vm.sh start
+
+    - name: Run the tests
+      timeout-minutes: 60
+      run: tools/vm/vm.sh test
+
+    - name: Stop it
+      if: always()
+      timeout-minutes: 5
+      run: tools/vm/vm.sh stop
+
+    - uses: actions/upload-artifact@v7
+      if: failure()
+      with:
+        name: logs-${{ matrix.train }}
+        path: /tmp/rlibzfs-vm/*.log
+        if-no-files-found: ignore
