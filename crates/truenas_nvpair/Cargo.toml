@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+[package]
+name = "truenas_nvpair"
+version = "0.1.0"
+description = "The nvlist layer between ZFS ioctls and typed structs, in the native binary layout of libnvpair"
+categories = ["encoding", "filesystem"]
+keywords = ["zfs", "nvlist", "nvpair", "codec"]
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The XDR engine of truenas_ros_utils, without its serde layer, which writes and
+# reads the XDR units that libnvpair's NV_ENCODE_XDR streams are made of. With
+# its default features off it depends on nothing.
+truenas_xdr = { git = "https://github.com/truenas/truenas_ros_utils", branch = "master", default-features = false }
+
+[lints]
+workspace = true

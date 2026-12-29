@@ -1,0 +1,11 @@
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/debian/.debhelper
+/debian/build
+/debian/debhelper-build-stamp
+/debian/files
+/debian/libtruenas-rlibzfs-dev
+/debian/libtruenas-rlibzfs1
+/debian/*.substvars
