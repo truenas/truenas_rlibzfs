@@ -8,7 +8,7 @@ name: QEMU
 on:
   pull_request:
   push:
-    branches: [ main ]
+    branches: [ master ]
   workflow_dispatch:
   # The kernel, ZFS and truenas_pylibzfs change without a push to this repo.
   schedule:

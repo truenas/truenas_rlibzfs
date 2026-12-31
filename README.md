@@ -211,7 +211,7 @@ dpkg-buildpackage -us -uc -b
 builds the packages `libtruenas-rlibzfs1`, with the library, and
 `libtruenas-rlibzfs-dev`, with the headers and a file for `pkg-config`. It
 downloads the Rust toolchain that `Cargo.toml` names. The release
-`main-nightly` has the packages of the newest commit on `main`.
+`master-nightly` has the packages of the newest commit on `master`.
 
 ## Examples
 
@@ -229,7 +229,7 @@ cargo run --example zevents -- [-f] [-v]                # zpool events
 ## Testing
 
 `AGENTS.md` lists the full gate. GitHub runs all of the tests below for each
-pull request, each push to `main` and once a week, against the ZFS of each
+pull request, each push to `master` and once a week, against the ZFS of each
 TrueNAS train.
 
 The nvlist differential tests compare the codec with libnvpair itself, built
