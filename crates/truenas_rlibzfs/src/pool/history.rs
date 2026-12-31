@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 // SPDX-License-Identifier: MIT
 
-use truenas_nvpair::{NvList, NvPair, NvValue};
+use truenas_nvpair::{NvFlags, NvList, NvPair, NvValue};
 use truenas_zfs_ioctl::{HistoryReader, PoolHistoryArgs as RawPoolHistoryArgs};
 
 use crate::error::Error;
@@ -54,24 +54,36 @@ pub struct HistoryRecord {
 
 impl HistoryRecord {
     fn new(list: NvList) -> Self {
+        let flags = list.flags();
+        Self::of_pairs(list, flags)
+    }
+
+    /// The record that an event tells of, whose pairs have other names than in the history
+    /// (`spa_history_log_notify`, `module/zfs/spa_history.c`).
+    pub(crate) fn of_event(event: &NvList) -> Self {
+        let is_of_record = |pair: &&NvPair| pair.name().to_bytes().starts_with(b"history_");
+        Self::of_pairs(event.iter().filter(is_of_record).cloned(), event.flags())
+    }
+
+    fn of_pairs(pairs: impl IntoIterator<Item = NvPair>, flags: NvFlags) -> Self {
         let mut out = Self {
-            other: NvList::with_flags(list.flags()),
+            other: NvList::with_flags(flags),
             ..Self::default()
         };
-        for pair in list {
+        for pair in pairs {
             let slot = match pair.name().to_bytes() {
-                b"history time" => Slot::Number(&mut out.time),
-                b"history command" => Slot::Text(&mut out.command),
-                b"history who" => Slot::Number(&mut out.who),
-                b"history hostname" => Slot::Text(&mut out.host),
-                b"history zone" => Slot::Text(&mut out.zone),
-                b"history txg" => Slot::Number(&mut out.txg),
-                b"history internal event" => Slot::Number(&mut out.internal_event),
-                b"history internal str" => Slot::Text(&mut out.internal_str),
-                b"internal_name" => Slot::Text(&mut out.internal_name),
-                b"dsname" => Slot::Text(&mut out.resource),
-                b"dsid" => Slot::Number(&mut out.resource_id),
-                b"ioctl" => Slot::Text(&mut out.ioctl),
+                b"history time" | b"history_time" => Slot::Number(&mut out.time),
+                b"history command" | b"history_command" => Slot::Text(&mut out.command),
+                b"history who" | b"history_who" => Slot::Number(&mut out.who),
+                b"history hostname" | b"history_hostname" => Slot::Text(&mut out.host),
+                b"history zone" | b"history_zone" => Slot::Text(&mut out.zone),
+                b"history txg" | b"history_txg" => Slot::Number(&mut out.txg),
+                b"history internal event" | b"history_internal_event" => Slot::Number(&mut out.internal_event),
+                b"history internal str" | b"history_internal_str" => Slot::Text(&mut out.internal_str),
+                b"internal_name" | b"history_internal_name" => Slot::Text(&mut out.internal_name),
+                b"dsname" | b"history_dsname" => Slot::Text(&mut out.resource),
+                b"dsid" | b"history_dsid" => Slot::Number(&mut out.resource_id),
+                b"ioctl" | b"history_ioctl" => Slot::Text(&mut out.ioctl),
                 b"in_nvl" => Slot::List(&mut out.input),
                 b"out_nvl" => Slot::List(&mut out.output),
                 b"out_size" => Slot::Signed(&mut out.output_size),

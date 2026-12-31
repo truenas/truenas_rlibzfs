@@ -375,8 +375,9 @@ fn host_refusal(own: u64, config: &PoolConfig) -> Option<ImportError> {
 pub struct ExportPoolArgs<'a> {
     /// The pool.
     pub name: &'a str,
-    /// Whether its resources are unmounted with `MNT_FORCE`, and it is exported though it uses a hot spare that it
-    /// shares with another pool, as with `zpool export -f`.
+    /// Whether it is exported though it uses a hot spare that it shares with another pool, as `zpool export -f` exports
+    /// it. Its resources are then unmounted with `MNT_FORCE` too, but ZFS on Linux ignores that flag, so a busy mount
+    /// stays.
     pub force: bool,
 }
 

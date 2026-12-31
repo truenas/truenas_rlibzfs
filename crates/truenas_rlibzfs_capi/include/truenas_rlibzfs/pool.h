@@ -556,7 +556,7 @@ struct rlibzfs_create_pool_args {
 struct rlibzfs_destroy_pool_args {
     // The pool. It has to be given.
     const char *name;
-    // Unmounts what is busy too.
+    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     bool force;
 };
 
@@ -625,7 +625,8 @@ struct rlibzfs_import_pool_args {
 struct rlibzfs_export_pool_args {
     // The pool. It has to be given.
     const char *name;
-    // Unmounts what is busy too, and exports a pool that uses a hot spare it shares with another pool.
+    // Exports a pool that uses a hot spare it shares with another pool, and unmounts with `MNT_FORCE`. ZFS on Linux
+    // ignores that, so what is busy stays mounted.
     bool force;
 };
 
@@ -752,7 +753,7 @@ struct rlibzfs_add_vdevs_args {
 struct rlibzfs_attach_vdev_args {
     // The pool. It has to be given.
     const char *pool;
-    // The vdev to attach to, which is a device, a mirror or a RAID-Z. It has to be given.
+    // What to attach to, which is a RAID-Z, a device on its own or one of a mirror. It has to be given.
     const char *device;
     // The new device.
     struct rlibzfs_new_device new_device;
@@ -859,7 +860,8 @@ int rlibzfs_clear_pool_errors(const struct rlibzfs *zfs,
                               const struct rlibzfs_clear_pool_errors_args *args);
 
 // Starts or stops a scrub or resilver, as `zpool scrub` and `zpool resilver` do. What it starts goes on after the call
-// returns.
+// returns. When another scan or a rebuild is in the way, the code of the error says which, such as
+// `RLIBZFS_E_POOL_SCRUBBING`.
 int rlibzfs_scan_pool(const struct rlibzfs *zfs,
                       const struct rlibzfs_scan_pool_args *args);
 

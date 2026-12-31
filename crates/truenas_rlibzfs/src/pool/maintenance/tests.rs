@@ -11,7 +11,7 @@ use truenas_zfs_ioctl::testing::{enum_body, put_nvlist, zfs_define, zfs_source};
 use super::*;
 use crate::features::every_feature_but;
 use crate::pool::topology::tests::{
-    Fake, Log, Sent, changes, device_refusal, history, pool, pool_at, pool_of, reads, vdev,
+    Fake, Log, Sent, changes, device_refusal, files, history, pool, pool_at, pool_of, reads, vdev,
 };
 use crate::pool::{
     SPA_VERSION_BEFORE_FEATURES, SPA_VERSION_HOLES, SPA_VERSION_INITIAL, SPA_VERSION_REFRESERVATION,
@@ -187,6 +187,91 @@ fn an_error_scrub_without_an_error_log_and_a_pause_without_a_scrub_are_done_and_
         Err(Error::NoSuchPool(_))
     ));
     assert_eq!((lines(&log), lines(&missing_log)), (vec![], vec![]));
+}
+
+fn pool_with(scan: &[(usize, u64)], rebuild_state: u64) -> NvList {
+    let mut words = vec![0u64; 22];
+    for &(at, word) in scan {
+        words[at] = word;
+    }
+    let mut rebuilt = vdev("mirror", 1, 2, &[], files(21, 2));
+    let mut rebuild = vec![0u64; 13];
+    rebuild[0] = rebuild_state;
+    rebuilt.push("org.openzfs:rebuild_stats", rebuild).unwrap();
+    let mut config = pool_of(5000, vec![vdev("mirror", 0, 1, &[], files(11, 2)), rebuilt]);
+    let Some(NvValue::Nvlist(root)) = config.get("vdev_tree") else {
+        panic!("{config:?}")
+    };
+    let mut root = root.clone();
+    root.push("scan_stats", words).unwrap();
+    config.add("vdev_tree", root).unwrap();
+    config
+}
+
+fn scan_error(config: NvList, scan: PoolScan, errno: Errno) -> Error {
+    let (zfs, log) = Fake::new(config).failing(Ioc::PoolScrub, errno).kernel();
+    let error = zfs.scan_pool(&ScanPoolArgs { pool: "tank", scan }).unwrap_err();
+    assert_eq!(error.errno(), Some(errno), "{error:?}");
+    assert_eq!(lines(&log), Vec::<String>::new());
+    error
+}
+
+fn pool_refusal(error: Error) -> PoolRefusal {
+    match error {
+        Error::PoolRefused { reason, .. } => reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_scan_that_the_kernel_refuses_as_busy_names_what_is_in_its_way_and_keeps_the_errno_once_that_has_ended() {
+    let cases = [
+        (pool_with(&[(0, 1), (1, 1)], 0), PoolRefusal::Scrubbing),
+        (pool_with(&[(0, 1), (1, 1), (11, 9)], 0), PoolRefusal::ScrubPaused),
+        (pool_with(&[(0, 2), (1, 1)], 0), PoolRefusal::Resilvering),
+        (
+            pool_with(&[(0, 1), (1, 2), (15, 3), (16, 4)], 0),
+            PoolRefusal::ErrorScrubbing,
+        ),
+        (
+            pool_with(&[(15, 3), (16, 4), (21, 9)], 0),
+            PoolRefusal::ErrorScrubPaused,
+        ),
+        (
+            pool_with(&[(0, 2), (1, 1), (15, 3), (16, 4), (21, 9)], 0),
+            PoolRefusal::Resilvering,
+        ),
+        (
+            pool_with(&[(0, 1), (1, 2), (15, 3), (16, 2)], 1),
+            PoolRefusal::Rebuilding,
+        ),
+    ];
+    for (config, reason) in cases {
+        let error = scan_error(config, PoolScan::Scrub, Errno::EBUSY);
+        assert_eq!(pool_refusal(error), reason);
+    }
+    let ended = pool_with(&[(0, 1), (1, 2), (15, 3), (16, 2)], 3);
+    let error = scan_error(ended, PoolScan::Scrub, Errno::EBUSY);
+    assert!(matches!(error, Error::Ioctl(_)), "{error:?}");
+}
+
+#[test]
+fn a_stop_with_nothing_to_stop_and_a_scan_whose_feature_is_off_are_refused_with_that_reason() {
+    for (scan, errno, reason) in [
+        (PoolScan::Stop, Errno::ENOENT, PoolRefusal::NotScrubbing),
+        (
+            PoolScan::Resilver,
+            Errno::ENOTSUP,
+            PoolRefusal::NeedsFeature("resilver_defer"),
+        ),
+        (
+            PoolScan::ErrorScrub,
+            Errno::ENOTSUP,
+            PoolRefusal::NeedsFeature("head_errlog"),
+        ),
+    ] {
+        assert_eq!(pool_refusal(scan_error(pool(), scan, errno)), reason);
+    }
 }
 
 const START: PoolTrim = PoolTrim::Start { rate: 0, secure: false };

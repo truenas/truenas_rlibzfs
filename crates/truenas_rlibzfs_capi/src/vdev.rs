@@ -697,7 +697,7 @@ pub struct rlibzfs_vdev_label {
     pub copies: usize,
     /// The pool's version on disk, 5000 once it has feature flags.
     pub version: u64,
-    /// The pool's name.
+    /// The pool's name, or NULL.
     pub pool: *const c_char,
     /// The pool's GUID.
     pub pool_guid: u64,
@@ -705,23 +705,23 @@ pub struct rlibzfs_vdev_label {
     pub txg: u64,
     /// The id of the host that had the pool imported.
     pub hostid: u64,
-    /// The name of that host.
+    /// The name of that host, or NULL.
     pub hostname: *const c_char,
-    /// The pool's `comment` property.
+    /// The pool's `comment` property, or NULL.
     pub comment: *const c_char,
-    /// The pool's `compatibility` property.
+    /// The pool's `compatibility` property, or NULL.
     pub compatibility: *const c_char,
     /// The GUID of the top-level vdev that the device is part of.
     pub top_guid: u64,
     /// How many top-level vdevs the pool has, with the holes that removed ones left.
     pub vdev_children: u64,
-    /// The top-level vdev that the device is part of.
+    /// The top-level vdev that the device is part of, or NULL.
     pub vdev_tree: *const rlibzfs_vdev,
-    /// The path of a hot spare or cache device. That of any other is in `vdev_tree`.
+    /// The path of a hot spare or cache device, or NULL. That of any other is in `vdev_tree`.
     pub path: *const c_char,
-    /// The device id of a hot spare or cache device.
+    /// The device id of a hot spare or cache device, or NULL.
     pub devid: *const c_char,
-    /// The physical path of a hot spare or cache device.
+    /// The physical path of a hot spare or cache device, or NULL.
     pub phys_path: *const c_char,
     /// The ashift of a cache device.
     pub ashift: u64,
@@ -748,8 +748,8 @@ pub unsafe extern "C" fn rlibzfs_read_vdev_label(device: c_int) -> *mut rlibzfs_
 
 /// Clears the labels of a device or file, which is open for reading and writing, as `zpool labelclear -f` does, so that
 /// no pool is found on it. `num_cleared` gets how many of its four labels it cleared. It leaves anything that is no
-/// label of ZFS as it is, but does not check whether a pool uses the device. Opening a block device with `O_EXCL` fails
-/// for one of an imported pool.
+/// label of ZFS as it is, but does not check whether a pool uses the device. Open a block device with `O_EXCL`, which
+/// fails for one of an imported pool, and with `O_DIRECT`, since ZFS writes to it past the page cache.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlibzfs_clear_vdev_label(device: c_int, num_cleared: *mut usize) -> c_int {
     // SAFETY: the caller keeps the header's rules.

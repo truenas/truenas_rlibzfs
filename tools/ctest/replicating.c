@@ -42,7 +42,7 @@ test_send(struct rlibzfs *zfs)
 {
 	const struct rlibzfs_new_prop atime = { .name = "atime", .text = "off" };
 	struct rlibzfs_send_args send = {
-		.stream = { .snapshot = FROM "@2", .from = "@1", .compressed = true },
+		.stream = { .snapshot = FROM "@2", .from_name = "@1", .compressed = true },
 		.output = opened(STREAM, O_WRONLY | O_CREAT | O_TRUNC),
 	};
 	struct rlibzfs_receive_args receive = { .target = TO, .props = &atime, .num_props = 1, .no_mount = true };
@@ -110,7 +110,7 @@ test_resume(struct rlibzfs *zfs)
 static void
 test_local(struct rlibzfs *zfs)
 {
-	const struct rlibzfs_send_stream stream = { .snapshot = FROM "@2", .from = "@1" };
+	const struct rlibzfs_send_stream stream = { .snapshot = FROM "@2", .from_name = "@1" };
 	struct rlibzfs_send_progress *progress = rlibzfs_new_send_progress();
 	struct rlibzfs_replication_cancel *cancel = rlibzfs_new_replication_cancel();
 	const struct rlibzfs_local_replicate_args args = {

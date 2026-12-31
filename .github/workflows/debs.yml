@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 # SPDX-License-Identifier: MIT
 #
-# Builds the Debian packages of the C library. Each push to master replaces
-# those of the prerelease master-nightly, whose manifest.json names them, as
-# those of the nightly releases of truenas/zfs and truenas/linux do:
+# Builds the Debian packages of the C library and the Python library. Each push
+# to master replaces those of the prerelease master-nightly, whose manifest.json
+# names them, as those of the nightly releases of truenas/zfs and truenas/linux
+# do:
 #   https://github.com/truenas/truenas_rlibzfs/releases/download/master-nightly/manifest.json
 name: Debian packages
 
@@ -70,6 +71,11 @@ jobs:
         read -ra flags < <(pkg-config --cflags --libs truenas_rlibzfs)
         cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -o /tmp/ctest tools/ctest/*.c "${flags[@]}"
         /tmp/ctest
+
+    - name: Test the Python package
+      run: |
+        apt-get install -y --no-install-recommends python3-pytest ./debs/python3-truenas-rlibzfs_*.deb
+        python3 -m pytest python/tests
 
     - uses: actions/upload-artifact@v7
       with:

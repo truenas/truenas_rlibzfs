@@ -144,7 +144,7 @@ impl<'a> LocalReplicateArgs<'a> {
 fn send_line(stream: &LocalStream<'_>) -> String {
     let (flags, what) = match stream {
         LocalStream::New(stream) => {
-            let from = match stream.from {
+            let from = match stream.from_name {
                 Some(from) if stream.intermediates => format!(" -I {from}"),
                 Some(from) => format!(" -i {from}"),
                 None => String::new(),

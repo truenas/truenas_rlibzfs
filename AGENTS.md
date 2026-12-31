@@ -7,7 +7,8 @@
   depends on it, on `truenas_ros` and on `bitflags`, which `truenas_ros` pulls
   in already. `truenas_rlibzfs` adds `openssl` and `openssl-sys` for
   passphrase keys. `truenas_rlibzfs_capi` depends on `truenas_rlibzfs` alone.
-  The MSRV is 1.100.1.
+  The MSRV is 1.100.1. The Python library needs Python 3.12 or later and uses
+  only the standard library.
 - A new runtime dependency is a design decision that `Cargo.toml` justifies.
 - `fuzz/` is a separate workspace that does not count against these rules and
   need not hold the MSRV.
@@ -60,7 +61,7 @@
   // SPDX-License-Identifier: MIT
   ```
 
-- `#` replaces `//` in TOML, YAML and shell.
+- `#` replaces `//` in TOML, YAML, shell and Python.
 - The copyright line matches `LICENSE` verbatim.
 - Prose files (`README.md`, `AGENTS.md`, `CLAUDE.md`) and `LICENSE` itself
   carry no header.
@@ -77,6 +78,9 @@
 - `crates/truenas_rlibzfs_capi/` holds the C library `libtruenas_rlibzfs` and
   its header, `include/truenas_rlibzfs.h`, which includes its parts from
   `include/truenas_rlibzfs/`.
+- `python/` holds the Python library `truenas_rlibzfs`, which calls
+  `libtruenas_rlibzfs` through ctypes. `mkabi.py` makes the modules of
+  `truenas_rlibzfs/abi/` from the C headers. `tests/live/` holds its live tests.
 - `crates/*/tests/` hold the live tests, and tests that need no ZFS module, such
   as those of the codec. A test changes only the resources and pools it creates.
 - `crates/truenas_rlibzfs/examples/` holds `zls`, which prints what `zfs list`
@@ -89,23 +93,26 @@
   system's zlib.
 - `tools/ctest/` holds the C program that tests `libtruenas_rlibzfs` as a
   client of it.
-- `debian/` builds the packages `libtruenas-rlibzfs1` and
-  `libtruenas-rlibzfs-dev`.
-- `tools/vm/vm.sh` boots the TrueNAS kernel and ZFS of a train in QEMU and
-  runs the tests of the ZFS crates there as root and as `nobody`, against the
-  pools that `tools/fixture.sh` builds, and the C program as root. It installs
-  the train's `truenas_pylibzfs` for the tests that compare with it.
+- `debian/` builds the packages `libtruenas-rlibzfs1`, `libtruenas-rlibzfs-dev`
+  and `python3-truenas-rlibzfs`.
+- `tools/vm/vm.sh` boots the TrueNAS kernel and ZFS of a train in QEMU. Its
+  `test` runs the tests of the ZFS crates there as root and as `nobody`, against
+  the pools that `tools/fixture.sh` builds, and the C program as root. Its
+  `pytest` runs the live tests of the Python library as root. It installs the
+  train's `truenas_pylibzfs` for the tests that compare with it.
 - `fuzz/` holds the fuzz targets.
 - The reference tree is the `truenas/zfs` fork.
-- `ci.yml` runs all that needs no `/dev/zfs`: the lints, the tests and the C
-  program, and each fuzz target for a short time. It checks the copied
-  structures and the tables against the ZFS branch of each train.
-- `qemu-test.yml` runs `tools/vm/vm.sh` for each train. It is the authority for
+- `ci.yml` runs all that needs no `/dev/zfs`: the lints, the tests, the C
+  program and the Python tests, and each fuzz target for a short time. It checks
+  the copied structures and the tables against the ZFS branch of each train.
+- `qemu-test.yml` runs `vm.sh test` for each train and `vm.sh pytest` for one,
+  since the C program calls the whole C library on each. It is the authority for
   every ioctl.
 - Both also run each week, since ZFS, the kernel and Rust change without a
   commit here. Each names the trains in its matrix.
-- `debs.yml` builds the packages, compiles the C program with them and, for a
-  push to `master`, publishes them as the prerelease `master-nightly`.
+- `debs.yml` builds the packages, compiles the C program and runs the Python
+  tests with them and, for a push to `master`, publishes them as the prerelease
+  `master-nightly`.
 
 ## Settled decisions
 
@@ -364,6 +371,9 @@ reasoning lives.
   variant with its reason (`ResourceRefusal`, `PropertyRefusal`,
   `KeyRefusal`, `PoolRefusal`, `DeviceRefusal`), and a kernel failure keeps
   its errno (`Error::Ioctl`).
+- The kernel refuses a scan with the same `EBUSY` whatever is in its way. The
+  crate then reads the pool's configuration to find out what that is, so that a
+  scan that works costs no read (`Zfs::scan_refused`).
 - Snapshots come in the kernel's order unless the caller asks for another,
   since any other order holds the whole list before the first snapshot comes
   (`SnapshotOrder`).
@@ -377,9 +387,16 @@ reasoning lives.
 - A key is read from a `file://` location only. The crates fetch nothing, so
   an `https://` location, which libzfs fetches with curl, can be set but not
   loaded from (`KeyRefusal::UnsupportedLocation`).
+- What an event is about has fields beside the list of its pairs, because a
+  program in an interpreted language has no libnvpair to read the list with. The
+  record that an event of a pool's history tells of is a `HistoryRecord` too,
+  though its pairs have other names there (`Event`, `HistoryRecord::of_event`;
+  `spa_history_log_notify`, `module/zfs/spa_history.c`).
 - User accounting is read a batch at a time, as `zfs userspace` reads it. A
   figure that needs a feature the pool lacks has no entries, as in libzfs
-  (`Zfs::user_space`).
+  (`Zfs::user_space`). The SMB domain that the kernel returns with each ID is
+  left out, because ZFS on Linux makes only POSIX IDs (`zfs_fuid_create`,
+  `module/zfs/zfs_fuid.c`).
 - The figure of one ID is read alone, because the kernel lets users read their
   own and those of their groups, but no list. One that needs a feature the pool
   lacks is an error, since 0 would say that nothing is used (`Zfs::user_quota`).
@@ -574,6 +591,11 @@ reasoning lives.
 - An enum with fields of its own becomes an enum and one flat struct, which
   refuses a field that the choice does not use, since a program that forgot to
   set the choice would otherwise get another one (`rlibzfs_snapshot_selection`).
+- No field and no argument has a name that Python reserves, such as `from`,
+  because the Python library uses the same names.
+- A receive refuses a property that is both to be set and to be left out, as
+  `zfs receive` does, because two arrays do not say which one came last
+  (`refuse_both`).
 - An item of the pools that a search found carries the library's own form of the
   pool, which an import takes, so the program imports it while the listing is
   still at it (`rlibzfs_importable_pool`).
@@ -588,6 +610,43 @@ reasoning lives.
   file and so its package.
 - `debian/libtruenas-rlibzfs1.symbols` lists each exported function with the
   version that it came with, which a program's package then depends on.
+
+### Python library
+
+- It has two layers. `abi` declares the whole C library as it is, and `Zfs` has
+  the common calls. It follows the C library, not `truenas_pylibzfs`.
+- `mkabi.py` makes the declarations from the C headers, comments included. So
+  the comment of a C field whose text can be NULL has to say NULL, which gives
+  the field the type `bytes | None` (`hint`).
+- `Zfs` inherits its calls from one class for each area, which has a module of
+  its own (`_pool.py`, `_snapshot.py`).
+- What needs no handle is a function of the module rather than a call of `Zfs`,
+  such as `check_pool_name` and `clear_vdev_label`.
+- A call with more than one argument takes them by keyword alone, so that a
+  caller cannot swap two names and a new option changes no other call.
+- What `Zfs` returns is a `NamedTuple` that holds no memory of the C library, so
+  that nothing in Python can outlive what it points to. None stands for NULL and
+  for `RLIBZFS_NONE`. What a call takes with fields of its own is a dataclass
+  (`NewVdev`).
+- A listing is an iterator that closes itself at its end or when it is dropped
+  (`Listing`).
+- A wait for an event goes on after a signal, as those of Python's own library
+  do, unless the signal's handler raises an exception (`EventCalls.events`).
+- `Zfs` has no `close()`, because one thread could then close the handle while
+  another uses it (`Handle.__init__`).
+- An option that does nothing on Linux is left out of `Zfs`. That is each one
+  that unmounts by force, since ZFS on Linux has no `umount_begin`
+  (`zpl_super_operations`, `module/os/linux/zfs/zpl_super.c`).
+- Text with a NUL is refused, since C would act on the part before it (`to_c`),
+  and so is a number that its C type cannot hold, since ctypes would cut it
+  (`unsigned`).
+- The state of a vdev is an `int`, as a newer ZFS module can report one that
+  `VdevState` does not have (`VdevStats.state`).
+- The fields of an argument struct are set one by one, because mypy checks the
+  name and the type of each, while ctypes takes any keyword for its constructor.
+- `python3-truenas-rlibzfs` depends on the exact version of the C library that
+  it was built with, because ctypes cannot tell that a struct has changed
+  (`debian/control`).
 
 ## Kernel and ZFS
 
@@ -653,6 +712,11 @@ reasoning lives.
   the receive names (`Model::streams`, `file_of`).
 - The C program calls every function of `libtruenas_rlibzfs`, which its build
   checks, and works on pools of its own.
+- The Python tests use pytest. The live ones cover the behaviour that the tests
+  of `truenas_pylibzfs` cover, but copy nothing from them, since those are
+  LGPL-3.0. Several run at the same time, each on pools that it makes on files
+  (`Pools`). `test_cli.py` compares what is read with the output of `zfs` and
+  `zpool`, on the pools of `tools/fixture.sh`.
 - Prove that a test bites by breaking what it guards, watching it fail and
   then restoring it.
 - Each added test must catch a defect that no other test catches.
@@ -744,6 +808,10 @@ cargo test --workspace --release --no-fail-fast
 tools/ctest/build.sh
 target/ctest/ctest
 
+(cd python && ruff check && ruff format --check && mypy)
+LD_LIBRARY_PATH="$PWD/target/ctest" PYTHONPATH=python \
+  python3 -m pytest python/tests
+
 (cd fuzz && cargo +nightly fuzz build)
 
 cargo "+$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" \
@@ -756,7 +824,8 @@ cargo "+$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" \
   compiler and the headers of libtirpc (`libtirpc-dev`) and zlib
   (`zlib1g-dev`). The check of the C headers needs
   `cargo install --locked cbindgen --version 0.29.4`, and the C program GCC with
-  its sanitizers.
+  its sanitizers. The Python library is checked with ruff 0.16.0 and mypy 2.5.0,
+  which reads the types of pytest 8.3.5.
 - A change to an ioctl also runs the live tests on a ZFS host:
-  `tools/vm/vm.sh setup` once, then `vm.sh start`, `vm.sh test` and
-  `vm.sh stop`.
+  `tools/vm/vm.sh setup` once, then `vm.sh start`, `vm.sh test`, `vm.sh pytest`
+  and `vm.sh stop`. A change to the Python library needs only `vm.sh pytest`.

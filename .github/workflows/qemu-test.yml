@@ -3,6 +3,7 @@
 #
 # Runs the tests of the ZFS crates as root and as nobody, and the C program as
 # root, in a VM with the kernel, ZFS and truenas_pylibzfs of each TrueNAS train.
+# Runs the live tests of the Python library as root in a VM of their own.
 name: QEMU
 
 on:
@@ -33,14 +34,18 @@ defaults:
 
 jobs:
   qemu:
-    name: live tests (${{ matrix.train }})
+    name: ${{ matrix.name }}
     # The tests are built here and run on Debian 13, whose C library is older than that of Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        train: [ master, "27" ]
+        include:
+        - { name: live tests (master), train: master, command: test }
+        - { name: live tests (27), train: "27", command: test }
+        # One train is enough here, since the C program calls the whole C library on both.
+        - { name: live tests of the Python library, train: master, command: pytest }
     env:
       TRAIN: ${{ matrix.train }}
       RLIBZFS_VM_DIR: /tmp/rlibzfs-vm
@@ -81,7 +86,7 @@ jobs:
 
     - name: Run the tests
       timeout-minutes: 60
-      run: tools/vm/vm.sh test
+      run: tools/vm/vm.sh ${{ matrix.command }}
 
     - name: Stop it
       if: always()
@@ -91,6 +96,6 @@ jobs:
     - uses: actions/upload-artifact@v7
       if: failure()
       with:
-        name: logs-${{ matrix.train }}
+        name: logs-${{ matrix.command }}-${{ matrix.train }}
         path: /tmp/rlibzfs-vm/*.log
         if-no-files-found: ignore

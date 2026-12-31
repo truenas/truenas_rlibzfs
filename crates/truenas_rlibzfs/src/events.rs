@@ -1,11 +1,19 @@
 // SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 // SPDX-License-Identifier: MIT
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
+
 use truenas_nvpair::{NvList, NvValue};
 use truenas_zfs_ioctl::{EventRecord, EventSeek, EventStream, Ioc};
 
 use crate::error::Error;
+use crate::pool::config::VdevState;
+use crate::pool::history::HistoryRecord;
 use crate::zfs::Zfs;
+
+const HISTORY_EVENT: &str = "sysevent.fs.zfs.history_event";
 
 /// An event the kernel posted: a fault report, whose class starts with `ereport.`, or a notice that something
 /// changed, whose class starts with `sysevent.` or `resource.`.
@@ -21,6 +29,19 @@ pub struct Event {
     /// How many events the stream missed just before this one, because the kernel's queue dropped them or its rate
     /// limit kept them from being posted.
     pub dropped: u64,
+    /// The pool it is about (`pool`).
+    pub pool: Option<String>,
+    /// The pool's GUID (`pool_guid`).
+    pub pool_guid: Option<u64>,
+    /// The GUID of the vdev it is about (`vdev_guid`).
+    pub vdev_guid: Option<u64>,
+    /// The path of that vdev (`vdev_path`).
+    pub vdev_path: Option<PathBuf>,
+    /// The state that vdev was in (`vdev_state`), which a fault report does not say.
+    pub vdev_state: Option<VdevState>,
+    /// The internal record of the pool's history that a `sysevent.fs.zfs.history_event` is about, from the pairs whose
+    /// names start with `history_`.
+    pub history: Option<HistoryRecord>,
     /// Every pair of the event, those above among them.
     pub list: NvList,
 }
@@ -74,11 +95,20 @@ fn event(record: EventRecord) -> Result<Event, Error> {
         what,
     };
     let (mut eid, mut class, mut time) = (None, None, None);
+    let (mut pool, mut pool_guid) = (None, None);
+    let (mut vdev_guid, mut vdev_path, mut vdev_state) = (None, None, None);
     for pair in &list {
         match (pair.name().to_bytes(), pair.value()) {
             (b"eid", NvValue::Uint64(n)) => eid = Some(*n),
             (b"class", NvValue::String(text)) => class = Some(text),
             (b"time", NvValue::Int64Array(t)) if t.len() == 2 => time = Some((t[0], t[1])),
+            (b"pool", NvValue::String(name)) => pool = Some(name.to_string_lossy().into_owned()),
+            (b"pool_guid", NvValue::Uint64(n)) => pool_guid = Some(*n),
+            (b"vdev_guid", NvValue::Uint64(n)) => vdev_guid = Some(*n),
+            (b"vdev_path", NvValue::String(path)) => {
+                vdev_path = Some(PathBuf::from(OsStr::from_bytes(path.to_bytes())));
+            }
+            (b"vdev_state", NvValue::Uint64(n)) => vdev_state = Some(VdevState::from_code(*n)),
             _ => {}
         }
     }
@@ -89,11 +119,18 @@ fn event(record: EventRecord) -> Result<Event, Error> {
         .map_err(|_| bad("an event class that is not UTF-8"))?
         .to_owned();
     let time = time.ok_or(bad("an event without its time"))?;
+    let history = (class == HISTORY_EVENT).then(|| HistoryRecord::of_event(&list));
     Ok(Event {
         eid,
         class,
         time,
         dropped,
+        pool,
+        pool_guid,
+        vdev_guid,
+        vdev_path,
+        vdev_state,
+        history,
         list,
     })
 }

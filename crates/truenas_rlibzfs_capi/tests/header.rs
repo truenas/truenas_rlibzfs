@@ -22,7 +22,7 @@ const HEADERS: [(&str, &[&str], &[&str]); 10] = [
     ("snapshot", &["snapshot"], &["base", "props", "resource"]),
     ("vdev", &["vdev"], &["base", "props"]),
     ("pool", &["pool"], &["base", "key", "props", "vdev"]),
-    ("events", &["events"], &["base"]),
+    ("events", &["events"], &["base", "vdev"]),
     ("replication", &["replication"], &["base", "error", "key", "props"]),
 ];
 

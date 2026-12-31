@@ -92,7 +92,6 @@ fn every_figure_of_user_accounting_and_each_limit_set_match_zfs_userspace() {
             .unwrap();
         for space in spaces {
             let space = space.unwrap();
-            assert_eq!(space.domain, "");
             assert_eq!(
                 read_one(quota_type, space.xid),
                 space.value,

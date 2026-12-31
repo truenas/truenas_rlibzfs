@@ -15,7 +15,7 @@ use crate::zfs::Zfs;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenameResourceArgs<'a> {
     /// The filesystem or volume, by its full name.
-    pub from: &'a str,
+    pub resource: &'a str,
     /// Its new full name, in the same pool and not beneath itself.
     pub to: &'a str,
     /// Whether the missing ancestors of the new name are created first, as filesystems with no properties of their
@@ -23,7 +23,8 @@ pub struct RenameResourceArgs<'a> {
     pub parents: bool,
     /// Whether each mount is left where it is, and nothing is mounted, as `zfs rename -u` leaves them.
     pub no_unmount: bool,
-    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs rename -f` unmounts them.
+    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs rename -f` unmounts them. ZFS on Linux ignores the
+    /// flag, so a busy mount stays.
     pub force_unmount: bool,
 }
 
@@ -55,7 +56,7 @@ impl Zfs {
     /// but a filesystem could not be mounted, and [`Error::HistoryNotLogged`] when all of it was done but the line
     /// could not be logged.
     pub fn rename_resource(&self, args: &RenameResourceArgs<'_>) -> Result<(), Error> {
-        let (from, to) = (args.from, args.to);
+        let (from, to) = (args.resource, args.to);
         let types = ZfsTypes::FILESYSTEM.union(ZfsTypes::VOLUME);
         check_name(from, types, false)?;
         if from == to {

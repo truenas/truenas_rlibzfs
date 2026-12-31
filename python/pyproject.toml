@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
+# SPDX-License-Identifier: MIT
+#
+# The settings of the checks. debian/rules installs the package.
+
+[tool.mypy]
+files = ["mkabi.py", "truenas_rlibzfs", "tests"]
+strict = true
+python_version = "3.12"
+
+[tool.pytest.ini_options]
+# The live tests make their pools on files in a temporary directory.
+tmp_path_retention_policy = "failed"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "ASYNC", "TID", "I"]
+ignore = ["ASYNC109", "TID252"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+
+[tool.ruff.lint.per-file-ignores]
+# It re-exports all that the generated modules define.
+"truenas_rlibzfs/abi/__init__.py" = ["F403", "F405"]
+
+[tool.ruff.format]
+# mkabi.py wraps what it writes.
+exclude = ["truenas_rlibzfs/abi/[!_]*.py"]

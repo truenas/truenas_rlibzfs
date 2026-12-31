@@ -160,7 +160,8 @@ fn create_rule(pool: &str, prop: PoolProp, value: NewValue) -> Result<NewValue, 
 pub struct DestroyPoolArgs<'a> {
     /// The pool.
     pub name: &'a str,
-    /// Whether its resources are unmounted with `MNT_FORCE`, as with `zpool destroy -f`.
+    /// Whether its resources are unmounted with `MNT_FORCE`, as with `zpool destroy -f`. ZFS on Linux ignores the flag,
+    /// so a busy mount stays.
     pub force: bool,
 }
 

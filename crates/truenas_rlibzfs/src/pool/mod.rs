@@ -385,12 +385,22 @@ impl Zfs {
         })
     }
 
+    /// The configurations of the imported pools by name. The kernel also lists the pool that it makes for a moment to
+    /// try an import, which has the GUID of the pool tried and a name that no pool can have (`spa_tryimport`,
+    /// `module/zfs/spa.c`).
     fn imported_pools(&self) -> Result<NvList, Error> {
         let configs = self.device().pool_configs(0)?.ok_or(Error::BadReply {
             ioc: Ioc::PoolConfigs,
             what: "no configurations for generation 0",
         })?;
-        Ok(configs.configs)
+        let mut pools = NvList::new();
+        pools.extend(
+            configs
+                .configs
+                .into_iter()
+                .filter(|pool| !pool.name().to_bytes().starts_with(b"$import")),
+        );
+        Ok(pools)
     }
 
     /// Returns an imported pool with the properties and parts that `args` asks for. With nothing asked for it only

@@ -26,7 +26,7 @@ struct rlibzfs_send_status {
     // The snapshot whose stream it is.
     const char *snapshot;
     // What the stream starts from if it is incremental, or NULL.
-    const char *from;
+    const char *from_name;
     // Bytes written so far.
     uint64_t bytes;
     // Blocks read so far.
@@ -34,9 +34,9 @@ struct rlibzfs_send_status {
     // The size in bytes that the kernel expects the stream to have.
     uint64_t estimate;
     // Which stream of the send it is, from 0. A send of several snapshots writes a stream for each.
-    size_t index;
+    size_t stream_index;
     // How many streams the send writes.
-    size_t count;
+    size_t stream_count;
 };
 
 // A stream, in the terms of `zfs send`.
@@ -45,8 +45,8 @@ struct rlibzfs_send_stream {
     const char *snapshot;
     // The snapshot or bookmark that an incremental stream starts from, as `zfs send -i` takes it, or NULL for a full
     // stream.
-    const char *from;
-    // Sends each snapshot after `from` too, as `zfs send -I` does.
+    const char *from_name;
+    // Sends each snapshot after `from_name` too, as `zfs send -I` does.
     bool intermediates;
     // Sends the filesystem or volume with everything beneath it, their properties and their snapshots, as
     // `zfs send -R` does.
@@ -154,7 +154,8 @@ struct rlibzfs_receive_args {
     const struct rlibzfs_new_prop *props;
     // How many there are.
     size_t num_props;
-    // The names of properties of the stream that are not received, as `zfs receive -x` takes them.
+    // The names of properties of the stream that are not received, as `zfs receive -x` takes them. None of them can be
+    // among `props`.
     const char *const *exclude;
     // How many there are.
     size_t num_exclude;
@@ -221,7 +222,7 @@ struct rlibzfs_local_replicate_args {
     const struct rlibzfs_new_prop *props;
     // How many there are.
     size_t num_props;
-    // The names of properties of the stream that are not received.
+    // The names of properties of the stream that are not received, none of which can be among `props`.
     const char *const *exclude;
     // How many there are.
     size_t num_exclude;

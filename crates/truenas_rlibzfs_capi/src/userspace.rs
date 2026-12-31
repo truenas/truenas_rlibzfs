@@ -87,15 +87,13 @@ pub struct rlibzfs_user_space_args {
 #[repr(C)]
 #[derive(Debug)]
 pub struct rlibzfs_user_space {
-    /// The SMB domain of a SID, which is empty for a POSIX ID.
-    pub domain: *const c_char,
-    /// The ID of the user, group or project, or the RID within the domain.
+    /// The ID of the user, group or project.
     pub xid: u32,
     /// The bytes or objects.
     pub value: u64,
 }
 
-give!(UserSpace => rlibzfs_user_space { domain, xid, value });
+give!(UserSpace => rlibzfs_user_space { xid, value });
 
 /// A listing of what users, groups or projects use, or may use.
 #[derive(Debug)]

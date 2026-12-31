@@ -12,7 +12,7 @@ use truenas_zfs_ioctl::{
 use crate::error::Error;
 use crate::features::{FeatureFlags, features};
 use crate::pool::SPA_VERSION_FEATURES;
-use crate::pool::config::{ActionState, PoolConfig, VdevState, VdevStats};
+use crate::pool::config::{ActionState, PoolConfig, RebuildState, ScanFunc, ScanState, Vdev, VdevState, VdevStats};
 use crate::pool::naming::VdevNameArgs;
 use crate::pool::set::compatible_features;
 use crate::pool::topology::{DeviceRefusal, device_refused, find_in_tree, find_not_spare};
@@ -248,6 +248,31 @@ impl PoolUpgrade {
     }
 }
 
+/// What keeps the kernel from starting, pausing or stopping a scan of the pool.
+fn scan_in_the_way(config: &PoolConfig) -> Option<PoolRefusal> {
+    if let Some(scan) = &config.scan {
+        if scan.state == ScanState::Scanning {
+            return Some(match (scan.func, scan.pass_scrub_pause) {
+                (ScanFunc::Resilver, _) => PoolRefusal::Resilvering,
+                (_, 0) => PoolRefusal::Scrubbing,
+                _ => PoolRefusal::ScrubPaused,
+            });
+        }
+        if scan.error_scrub_state == ScanState::ErrorScrubbing {
+            return Some(match scan.pass_error_scrub_pause {
+                0 => PoolRefusal::ErrorScrubbing,
+                _ => PoolRefusal::ErrorScrubPaused,
+            });
+        }
+    }
+    let rebuilds = |vdev: &Vdev| {
+        let state = vdev.rebuild.as_ref().map(|rebuild| rebuild.state);
+        state == Some(RebuildState::Active)
+    };
+    let rebuilding = config.vdev_tree.children.iter().any(rebuilds);
+    rebuilding.then_some(PoolRefusal::Rebuilding)
+}
+
 impl Zfs {
     /// Brings a device online, and returns the state it is in then, which is [`VdevState::Healthy`] unless the
     /// device is missing or damaged.
@@ -334,10 +359,12 @@ impl Zfs {
     ///
     /// # Errors
     ///
-    /// [`Error::NoSuchPool`]. [`Error::Ioctl`] with the kernel's error, such as `EBUSY` for a scrub while a scan,
-    /// rebuild or error scrub runs, for a pause or stop while a resilver runs, and for a pause of a paused scrub,
-    /// `ENOENT` for a stop with nothing to stop, and `ENOTSUP` for a resilver without the `resilver_defer` feature
-    /// and for an error scrub without `head_errlog`.
+    /// [`Error::PoolRefused`] with what the pool was doing when the kernel refused the scan:
+    /// [`PoolRefusal::Scrubbing`], [`PoolRefusal::ScrubPaused`], [`PoolRefusal::ErrorScrubbing`],
+    /// [`PoolRefusal::ErrorScrubPaused`], [`PoolRefusal::Resilvering`] or [`PoolRefusal::Rebuilding`]. It is
+    /// [`PoolRefusal::NotScrubbing`] for a stop with nothing to stop, and [`PoolRefusal::NeedsFeature`] for a
+    /// resilver without `resilver_defer` and an error scrub without `head_errlog`. [`Error::NoSuchPool`].
+    /// [`Error::Ioctl`] with the kernel's error, which is `EBUSY` when what stood in the way has ended since.
     pub fn scan_pool(&self, args: &ScanPoolArgs<'_>) -> Result<(), Error> {
         let pool = args.pool;
         let (func, command, line) = match args.scan {
@@ -362,9 +389,23 @@ impl Zfs {
                     Ok(())
                 }
                 (Error::Ioctl(e), PoolScan::Pause) if e.errno() == Some(Errno::ENOENT) => Ok(()),
-                (e, _) => Err(e),
+                (e, scan) => Err(self.scan_refused(pool, scan, e)),
             },
         }
+    }
+
+    fn scan_refused(&self, pool: &str, scan: PoolScan, error: Error) -> Error {
+        let Error::Ioctl(e) = &error else {
+            return error;
+        };
+        let reason = match (e.errno(), scan) {
+            (Some(Errno::EBUSY), _) => self.pool_config(pool).ok().as_ref().and_then(scan_in_the_way),
+            (Some(Errno::ENOENT), PoolScan::Stop) => Some(PoolRefusal::NotScrubbing),
+            (Some(Errno::ENOTSUP), PoolScan::Resilver) => Some(PoolRefusal::NeedsFeature("resilver_defer")),
+            (Some(Errno::ENOTSUP), PoolScan::ErrorScrub) => Some(PoolRefusal::NeedsFeature("head_errlog")),
+            _ => None,
+        };
+        reason.map_or(error, |reason| pool_refused(pool, reason))
     }
 
     /// Starts, suspends or cancels the trims of a pool's devices. A trim that it starts runs on after the call returns.

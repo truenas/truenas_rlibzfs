@@ -52,7 +52,7 @@ fn a_replication_receives_what_it_sends_and_logs_one_line_for_both_as_truenas_py
     };
     let incremental = SendStream {
         snapshot: "pool/src@s2",
-        from: Some("pool/src@s1"),
+        from_name: Some("pool/src@s1"),
         ..SendStream::default()
     };
     let mut forced = new(SendStream {
@@ -81,7 +81,7 @@ fn a_replication_receives_what_it_sends_and_logs_one_line_for_both_as_truenas_py
     );
     let intermediates = new(SendStream {
         intermediates: true,
-        from: Some("@s1"),
+        from_name: Some("@s1"),
         ..incremental
     });
     let replicated_tree = new(SendStream {
@@ -249,7 +249,7 @@ fn a_failed_send_of_many_snapshots_is_the_cause_of_the_checksum_that_its_closing
             intermediates,
             SendStream {
                 snapshot: "pool/src@s2",
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 ..SendStream::default()
             },

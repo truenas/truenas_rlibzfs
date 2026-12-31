@@ -7,6 +7,7 @@ include /usr/share/dpkg/pkg-info.mk
 RUST_VERSION := $(shell sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
 CAPI := crates/truenas_rlibzfs_capi
 LIBDIR := /usr/lib/$(DEB_HOST_MULTIARCH)
+PYTHON := debian/python3-truenas-rlibzfs/usr/lib/python3/dist-packages/truenas_rlibzfs
 
 # Everything that the build downloads or makes is in one directory of the tree.
 export HOME := $(CURDIR)/debian/build
@@ -38,6 +39,8 @@ override_dh_auto_install:
 	ln -s libtruenas_rlibzfs.so.1 debian/libtruenas-rlibzfs-dev$(LIBDIR)/libtruenas_rlibzfs.so
 	sed -e 's|@LIBDIR@|$(LIBDIR)|' -e 's|@VERSION@|$(DEB_VERSION_UPSTREAM)|' $(CAPI)/truenas_rlibzfs.pc.in \
 		>debian/libtruenas-rlibzfs-dev$(LIBDIR)/pkgconfig/truenas_rlibzfs.pc
+	install -D -m 0644 -t $(PYTHON) python/truenas_rlibzfs/*.py python/truenas_rlibzfs/py.typed
+	install -D -m 0644 -t $(PYTHON)/abi python/truenas_rlibzfs/abi/*.py
 
 override_dh_auto_clean:
 	rm -rf debian/build

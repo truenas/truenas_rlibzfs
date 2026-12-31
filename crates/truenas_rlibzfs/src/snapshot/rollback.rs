@@ -28,8 +28,8 @@ pub struct RollbackResourceArgs<'a> {
     /// Whether the clones of the newer snapshots are destroyed too, each with what is beneath it, its snapshots and
     /// their clones, as `zfs rollback -R` destroys them. It implies [`RollbackResourceArgs::destroy_newer`].
     pub destroy_clones: bool,
-    /// Whether a busy mount of a clone that goes is unmounted anyway (`MNT_FORCE`), as `zfs rollback -R -f`
-    /// unmounts it.
+    /// Whether the mounts of the clones that go are unmounted with `MNT_FORCE`, as `zfs rollback -R -f` unmounts them.
+    /// ZFS on Linux ignores the flag, so a busy mount stays.
     pub force_unmount: bool,
 }
 

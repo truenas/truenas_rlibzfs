@@ -6,7 +6,7 @@ use truenas_rlibzfs::truenas_zfs_ioctl::{Ioc, UserAccount};
 use truenas_zfs_ioctl::testing::put_user_accounts;
 
 use super::*;
-use crate::testing::{errno, kernel, slice, text};
+use crate::testing::{errno, kernel, slice};
 
 #[test]
 fn figures_read_many_at_a_time_lose_none_before_an_error_nor_the_error_and_come_in_parts() {
@@ -17,7 +17,7 @@ fn figures_read_many_at_a_time_lose_none_before_an_error_nor_the_error_and_come_
             return Err(Errno::EIO);
         }
         let account = |rid| UserAccount {
-            domain: format!("S-1-5-{rid}"),
+            domain: String::new(),
             rid,
             space: u64::from(rid) * 2,
         };
@@ -31,7 +31,6 @@ fn figures_read_many_at_a_time_lose_none_before_an_error_nor_the_error_and_come_
     };
     let list = unsafe { rlibzfs_user_space(&raw const zfs, &raw const args) };
     let xid = |item: &rlibzfs_user_space| {
-        assert_eq!(text(item.domain), Some(format!("S-1-5-{}", item.xid).as_str()));
         assert_eq!(item.value, u64::from(item.xid) * 2);
         item.xid
     };

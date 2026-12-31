@@ -35,7 +35,8 @@ pub struct DestroyResourceArgs<'a> {
     pub clones: bool,
     /// Whether every hold of each snapshot that goes is released first.
     pub release_holds: bool,
-    /// Whether a busy mount is unmounted anyway (`MNT_FORCE`), as `zfs destroy -f` unmounts it.
+    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs destroy -f` unmounts them. ZFS on Linux ignores the
+    /// flag, so a busy mount stays.
     pub force_unmount: bool,
     /// Whether a snapshot that goes but has holds or clones left is marked to be destroyed once the last of them
     /// goes, rather than fail, as truenas_pylibzfs's recursive destroy marks it. Its filesystem or volume is then

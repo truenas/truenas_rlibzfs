@@ -36,7 +36,7 @@ pub struct SendStatus {
     /// The snapshot whose stream it is.
     pub snapshot: String,
     /// The stream's incremental source, if it has one.
-    pub from: Option<String>,
+    pub from_name: Option<String>,
     /// The bytes of the stream written so far.
     pub bytes: u64,
     /// The blocks of the stream read so far.
@@ -45,9 +45,9 @@ pub struct SendStatus {
     pub estimate: Option<u64>,
     /// Which of the send's streams it is, from 0. A recursive send or one with intermediate snapshots writes one
     /// stream for each snapshot.
-    pub index: usize,
+    pub stream_index: usize,
     /// How many streams the send writes.
-    pub count: usize,
+    pub stream_count: usize,
 }
 
 impl SendProgress {
@@ -90,12 +90,12 @@ impl SendProgress {
         match zfs.device().send_progress(&current.snapshot, current.fd) {
             Ok(progress) => Ok(Some(SendStatus {
                 snapshot: current.snapshot.clone(),
-                from: current.from.clone(),
+                from_name: current.from.clone(),
                 bytes: progress.bytes,
                 blocks: progress.blocks,
                 estimate: current.estimate,
-                index: current.index,
-                count: current.count,
+                stream_index: current.index,
+                stream_count: current.count,
             })),
             Err(e) if e.errno() == Some(Errno::ENOENT) => Ok(None),
             Err(e) => Err(e.into()),

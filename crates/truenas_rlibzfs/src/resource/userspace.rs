@@ -134,11 +134,9 @@ pub struct UserSpaceArgs<'a> {
 }
 
 /// One user's, group's or project's figure, from [`Zfs::user_space`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserSpace {
-    /// The SMB domain of a SID, empty for a POSIX ID, which is all truenas_pylibzfs reads.
-    pub domain: String,
-    /// The user, group or project ID, or the RID within the domain.
+    /// The user, group or project ID.
     pub xid: u32,
     /// The bytes or objects.
     pub value: u64,
@@ -185,7 +183,6 @@ impl Iterator for UserSpaces<'_> {
         loop {
             if let Some(account) = self.batch.next() {
                 return Some(Ok(UserSpace {
-                    domain: account.domain,
                     xid: account.rid,
                     value: account.space,
                 }));

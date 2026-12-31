@@ -246,14 +246,14 @@ pub unsafe extern "C" fn rlibzfs_inherit_resource_property(
 #[derive(Clone, Copy, Debug)]
 pub struct rlibzfs_rename_resource_args {
     /// The filesystem or volume. It has to be given.
-    pub from: *const c_char,
+    pub resource: *const c_char,
     /// Its new full name, in the same pool. It has to be given.
     pub to: *const c_char,
     /// Creates the missing ancestors of the new name, as filesystems.
     pub parents: MaybeUninit<bool>,
     /// Leaves each mount where it is.
     pub no_unmount: MaybeUninit<bool>,
-    /// Unmounts what is busy too.
+    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     pub force_unmount: MaybeUninit<bool>,
 }
 
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn rlibzfs_rename_resource(
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
         let args = take!(args, rlibzfs_rename_resource_args => RenameResourceArgs {
-            from, to, parents, no_unmount, force_unmount,
+            resource, to, parents, no_unmount, force_unmount,
         });
         Ok(library(zfs)?.rename_resource(&args)?)
     })
@@ -286,7 +286,7 @@ pub struct rlibzfs_destroy_resource_args {
     pub clones: MaybeUninit<bool>,
     /// Releases the holds of the snapshots first.
     pub release_holds: MaybeUninit<bool>,
-    /// Unmounts what is busy too.
+    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     pub force_unmount: MaybeUninit<bool>,
     /// Marks a snapshot that has holds or clones left, so that it is destroyed once the last of them goes, rather than
     /// failing for it. What it is a snapshot of stays until then.

@@ -208,7 +208,7 @@ struct rlibzfs_rollback_resource_args {
     // Destroys the clones of the newer snapshots too, with everything beneath them, which needs root. It implies
     // `destroy_newer`.
     bool destroy_clones;
-    // Unmounts such a clone even when it is busy.
+    // Unmounts such a clone with `MNT_FORCE`. ZFS on Linux ignores it, so one that is busy stays mounted.
     bool force_unmount;
 };
 
