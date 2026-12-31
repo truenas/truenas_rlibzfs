@@ -110,6 +110,22 @@ def test_destroying(zfs: Zfs, fs: str) -> None:
     assert list(zfs.snapshots(resource=fs)) == []
 
 
+def test_snapshots_of_two_pools(zfs: Zfs, pool: str, fs: str) -> None:
+    snapshots = [f"{fs}@a", f"{pool}x@a"]
+    snapshot(zfs, snapshots[0])
+    with refused(code=Code.RESOURCE_OTHER_POOL):
+        zfs.hold_snapshots(snapshots=snapshots, tag="t")
+    assert zfs.snapshot_holds(snapshots[0]) == {}
+    zfs.hold_snapshots(snapshots=snapshots[0], tag="t")
+    with refused(code=Code.RESOURCE_OTHER_POOL):
+        zfs.release_holds(snapshots=snapshots, tag="t")
+    assert zfs.snapshot_holds(snapshots[0]).keys() == {"t"}
+    zfs.release_holds(snapshots=snapshots[0], tag="t")
+    with refused(code=Code.RESOURCE_OTHER_POOL):
+        zfs.destroy_snapshots(snapshots=snapshots)
+    assert zfs.resource_exists(snapshots[0])
+
+
 def test_holds(zfs: Zfs, fs: str) -> None:
     held, other, missing = f"{fs}@a", f"{fs}@b", f"{fs}@nosuch"
     snapshot(zfs, held, other)

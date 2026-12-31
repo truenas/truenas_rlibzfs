@@ -13,6 +13,7 @@ import pytest
 
 from truenas_rlibzfs import (
     Code,
+    EncryptionInfo,
     KeyFormat,
     NewEncryption,
     NewProps,
@@ -62,10 +63,25 @@ def test_full_and_incremental(zfs: Zfs, fs: str, mounted: Path, source: str) -> 
 
 
 def test_volume(zfs: Zfs, fs: str) -> None:
-    zfs.create_resource(name=f"{fs}/source", kind=Type.VOLUME, size=MIB)
-    zfs.local_replicate(stream=snapshot(zfs, f"{fs}/source@a"), target=f"{fs}/target")
-    found = zfs.resource(name=f"{fs}/target", props=["volsize"])
+    source, target = f"{fs}/source", f"{fs}/target"
+    zfs.create_resource(name=source, kind=Type.VOLUME, size=MIB)
+    zfs.local_replicate(stream=snapshot(zfs, f"{source}@a"), target=target)
+    found = zfs.resource(name=target, props=["volsize"])
     assert (found.kind, found.props["volsize"].number) == (Type.VOLUME, MIB)
+    for name in ("b", "c"):
+        snapshot(zfs, f"{source}@{name}")
+    every = SendStream(snapshot=f"{source}@c", from_name=f"{source}@a", intermediates=True)
+    assert zfs.local_replicate(stream=every, target=target).received == (f"{target}@b", f"{target}@c")
+
+
+@pytest.mark.parametrize("option", ["raw", "replicate", "force"])
+def test_option_that_changes_nothing(zfs: Zfs, fs: str, mounted: Path, source: str, option: str) -> None:
+    data, target = write(mounted / "source", 4 * MIB), f"{fs}/target"
+    snapshot(zfs, f"{source}@a")
+    stream = SendStream(snapshot=f"{source}@a", raw=option == "raw", replicate=option == "replicate")
+    summary = zfs.local_replicate(stream=stream, target=target, force=option == "force")
+    assert summary.received == (f"{target}@a",)
+    assert (mounted / "target" / "data").read_bytes() == data
 
 
 def test_properties(zfs: Zfs, fs: str, source: str) -> None:
@@ -139,6 +155,16 @@ def test_encrypted_source(zfs: Zfs, fs: str, mounted: Path, loaded: bool) -> Non
     )
     assert zfs.check_encryption_key(resource=f"{fs}/other", key=OTHER_KEY)
     assert (mounted / "other" / "data").read_bytes() == data
+
+
+def test_target_with_a_key_file(zfs: Zfs, fs: str, source: str, tmp_path: Path) -> None:
+    target, file = f"{fs}/target", tmp_path / "key"
+    file.write_bytes(KEY)
+    encryption = NewEncryption(format=KeyFormat.RAW, location=f"file://{file}")
+    zfs.local_replicate(stream=snapshot(zfs, f"{source}@a"), target=target, encryption=encryption)
+    assert zfs.resource(name=target, encryption=True).encryption == EncryptionInfo(
+        encryption_root=target, is_root=True, key_location=encryption.location, key_loaded=True
+    )
 
 
 def test_changed_target(zfs: Zfs, fs: str, mounted: Path, source: str) -> None:

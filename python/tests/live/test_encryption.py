@@ -120,6 +120,26 @@ def test_changing_the_key(zfs: Zfs, encrypted: str, tmp_path: Path) -> None:
     assert info(zfs, encrypted).key_location == location
 
 
+def test_key_file(zfs: Zfs, fs: str, tmp_path: Path) -> None:
+    name, file, copy = f"{fs}/encrypted", tmp_path / "key", tmp_path / "copy"
+    for path in (file, copy):
+        path.write_bytes(KEY)
+    location, elsewhere = f"file://{file}", f"file://{copy}"
+    zfs.create_resource(name=name, encryption=NewEncryption(format=KeyFormat.RAW, location=location))
+    assert info(zfs, name).key_location == location
+
+    zfs.unload_encryption_key(name)
+    file.write_bytes(OTHER)
+    assert not zfs.check_encryption_key(resource=name)
+    with refused(errnum=errno.EACCES):
+        zfs.load_encryption_key(resource=name)
+    assert zfs.check_encryption_key(resource=name, location=elsewhere)
+    with refused(code=Code.CALL_ARGUMENT, subject="location"):
+        zfs.load_encryption_key(resource=name, key=KEY, location=elsewhere)
+    zfs.load_encryption_key(resource=name, location=elsewhere)
+    assert info(zfs, name).key_loaded
+
+
 def test_inheriting_the_key(zfs: Zfs, encrypted: str) -> None:
     child = f"{encrypted}/child"
     zfs.create_resource(name=child, encryption=raw(OTHER))
@@ -167,5 +187,7 @@ def test_key_that_is_refused(zfs: Zfs, fs: str, encryption: NewEncryption, code:
 def test_key_properties_among_the_others(zfs: Zfs, fs: str) -> None:
     with refused(code=Code.PROPERTY_GIVEN_BY_ARGS, subject="keyformat"):
         zfs.create_resource(name=f"{fs}/a", props={"keyformat": "raw"}, encryption=raw(KEY))
+    with refused(code=Code.PROPERTY_BAD_VALUE, subject="encryption"):
+        zfs.create_resource(name=f"{fs}/a", props={"encryption": "aes-128-ccm"})
     zfs.create_resource(name=f"{fs}/a", props={"encryption": "aes-128-ccm"}, encryption=raw(KEY))
     assert zfs.resource(name=f"{fs}/a", props=["encryption"]).props["encryption"].text == "aes-128-ccm"

@@ -21,6 +21,7 @@ from truenas_rlibzfs import (
     Source,
     VdevLayout,
     Zfs,
+    ZfsError,
 )
 
 LAYOUTS = [
@@ -39,6 +40,8 @@ LAYOUTS = [
     "mirror:2 spares device:1",
     "mirror:2 special mirror:2",
     "raidz1:3 dedup mirror:2",
+    "raidz2:4 special mirror:2",
+    "device:1 special device:1 dedup device:1",
     "raidz1:3 log mirror:2 special raidz1:3 dedup mirror:3 cache device:1 spares device:1 device:1",
 ]
 
@@ -57,6 +60,7 @@ UNWISE = [
     "raidz2:2",
     "raidz3:3",
     "mirror:2 raidz1:3",
+    "raidz1:3 draid1:4",
     "mirror:2 device:1",
     "raidz1:3 raidz1:4",
     "mirror:2 mirror:3",
@@ -89,9 +93,19 @@ def test_draid(
     zfs: Zfs, pools: Pools, kind: VdevLayout, devices: int, options: dict[str, int], type_name: str, spares: list[str]
 ) -> None:
     pool = zfs.pool(name=pools.create("", storage=[NewVdev(layout=kind, devices=pools.files(devices), **options)]))
-    assert [(vdev.type_name, len(vdev.children)) for vdev in pool.vdevs] == [(type_name, devices)]
-    assert [spare.name for spare in pool.spares] == spares
-    assert pool.health == Health.ONLINE
+    [vdev] = pool.vdevs
+    assert (vdev.type_name, len(vdev.children), pool.health) == (type_name, devices, Health.ONLINE)
+    assert [(spare.name, spare.top_guid) for spare in pool.spares] == [(spare, vdev.guid) for spare in spares]
+
+
+@pytest.mark.parametrize(
+    ("devices", "options"), [(4, {"draid_data": 4}), (4, {"draid_spares": 3}), (120, {"draid_spares": 101})]
+)
+def test_draid_that_its_devices_do_not_allow(zfs: Zfs, devices: int, options: dict[str, int]) -> None:
+    files = [NewDevice(path=f"/nowhere/{number}", is_file=True) for number in range(devices)]
+    vdev = NewVdev(layout=VdevLayout.DRAID1, devices=files, **options)
+    with refused(code=Code.POOL_VDEV):
+        zfs.create_pool(name=unique("pytest"), storage=[vdev], force=True, dry_run=True)
 
 
 @pytest.mark.parametrize("wanted", IMPOSSIBLE)
@@ -113,6 +127,15 @@ def test_unwise_layout(zfs: Zfs, pools: Pools, wanted: str) -> None:
     with refused(code=Code.POOL_VDEV):
         zfs.create_pool(name=name, **vdevs)
     zfs.create_pool(name=name, force=True, dry_run=True, **vdevs)
+
+
+@pytest.mark.parametrize(
+    ("wanted", "named"),
+    [("mirror:2 mirror:2 device:1", "storage vdev 2"), ("device:1 log device:1 raidz1:3", "log vdev 1")],
+)
+def test_refusal_that_does_not_name_the_vdev(zfs: Zfs, pools: Pools, wanted: str, named: str) -> None:
+    with pytest.raises(ZfsError, match=named):
+        zfs.create_pool(name=unique("pytest"), dry_run=True, **pools.vdevs(wanted))
 
 
 def test_pool_that_force_allows(zfs: Zfs, pools: Pools) -> None:
@@ -162,6 +185,9 @@ def test_bad_name(zfs: Zfs, pools: Pools, name: str) -> None:
         ({"root_props": {"volsize": 16 * MIB}}, Code.PROPERTY_GIVEN_BY_ARGS, "volsize"),
         ({"root_props": {"volblocksize": 8192}}, Code.PROPERTY_NOT_FOR_TYPE, "volblocksize"),
         ({"root_props": {"keylocation": "prompt"}}, Code.PROPERTY_GIVEN_BY_ARGS, "keylocation"),
+        ({"root_props": {"keyformat": "raw"}}, Code.PROPERTY_GIVEN_BY_ARGS, "keyformat"),
+        ({"root_props": {"pbkdf2iters": 1_300_000}}, Code.PROPERTY_GIVEN_BY_ARGS, "pbkdf2iters"),
+        ({"root_props": {"encryption": "on"}}, Code.PROPERTY_BAD_VALUE, "encryption"),
         ({"features": ["nosuch"]}, Code.PROPERTY_UNKNOWN, None),
         ({"disabled_features": ["nosuch"]}, Code.PROPERTY_UNKNOWN, None),
     ],
@@ -182,6 +208,7 @@ def test_name_that_is_taken(zfs: Zfs, pools: Pools) -> None:
     name = pools.create()
     with refused(errnum=errno.EEXIST):
         zfs.create_pool(name=name, **pools.vdevs("device:1"))
+    zfs.create_pool(name=name, storage=["/nowhere/disk0"], dry_run=True)
 
 
 def test_properties(zfs: Zfs, pools: Pools) -> None:
@@ -191,6 +218,9 @@ def test_properties(zfs: Zfs, pools: Pools) -> None:
     )
     pool = zfs.pool(name=name, props=["ashift", "comment"], user_props=True)
     assert pool.props["ashift"].number == 13
+    [vdev] = pool.vdevs
+    assert vdev.stats is not None
+    assert (vdev.stats.configured_ashift, vdev.stats.pspace) == (13, 128 * MIB)
     assert (pool.props["comment"].text, pool.props["user:pool"].text) == ("from pytest", "x")
     root = zfs.resource(name=name, props=["compression", "recordsize"], user_props=True)
     assert {prop: value.text or value.number for prop, value in root.props.items()} == {

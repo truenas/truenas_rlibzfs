@@ -4,7 +4,7 @@
 
 import errno
 
-from helpers import MIB, Pools, refused, write
+from helpers import MIB, Pools, refused, run, write
 import pytest
 
 from truenas_rlibzfs import (
@@ -43,6 +43,19 @@ def test_space_by_class(zfs: Zfs, pools: Pools) -> None:
     assert props["size"].number == sizes["normal"] + sizes["special"]
 
 
+def test_property_sets(zfs: Zfs, pools: Pools) -> None:
+    settable, readonly, space, by_class = (
+        set(property_set_names(which))
+        for which in (PropertySet.POOL, PropertySet.POOL_READONLY, PropertySet.POOL_SPACE, PropertySet.POOL_CLASS_SPACE)
+    )
+    assert by_class < space < readonly
+    assert settable.isdisjoint(readonly)
+    props = zfs.pool(name=pools.create(), props=settable | readonly).props
+    unset = {"bootfs", "cachefile", "comment"}
+    assert readonly | (settable - unset) <= props.keys() <= readonly | settable
+    assert {props[prop].source for prop in readonly} == {Source.NONE}
+
+
 def test_changing(zfs: Zfs, pools: Pools) -> None:
     name = pools.create()
     zfs.set_pool_properties(pool=name, props={"comment": "a b", "autotrim": "on", "autoexpand": "on"})
@@ -73,8 +86,10 @@ def test_changing(zfs: Zfs, pools: Pools) -> None:
     ],
 )
 def test_changes_that_are_refused(zfs: Zfs, pools: Pools, prop: str, value: str | int, code: Code) -> None:
+    name = pools.create()
     with refused(code=code, subject=prop):
-        zfs.set_pool_properties(pool=pools.create(), props={prop: value})
+        zfs.set_pool_properties(pool=name, props={"autoexpand": "on", prop: value})
+    assert zfs.pool(name=name, props=["autoexpand"]).props["autoexpand"].text == "off"
 
 
 def test_supported_features(zfs: Zfs, pools: Pools) -> None:
@@ -135,6 +150,19 @@ def test_pruning_no_such_part_of_the_dedup_table(
         zfs.prune_dedup_table(pool=pools.create(), percentage=percentage, older_than_days=older_than_days)
 
 
+@pytest.mark.parametrize(
+    ("amount", "unit", "sent"), [({"older_than_days": 14}, 1, 14 * 86400), ({"percentage": 14}, 2, 14)]
+)
+def test_pruning_the_wrong_part_of_the_dedup_table(
+    zfs: Zfs, pools: Pools, amount: dict[str, int], unit: int, sent: int
+) -> None:
+    name = pools.create()
+    zfs.prune_dedup_table(pool=name, **amount)
+    request = run("zpool", "history", "-i", name).partition(" ioctl zpool_ddt_prune\n")[2]
+    assert f"ddt_prune_unit: {unit}\n" in request
+    assert f"ddt_prune_amount: {sent}\n" in request
+
+
 def test_io_statistics(zfs: Zfs, pools: Pools) -> None:
     name, other = pools.create("mirror:2", mount=True), pools.create()
     before, idle = zfs.pool(name=name, io_stats=True), zfs.pool(name=other, io_stats=True)
@@ -144,6 +172,7 @@ def test_io_statistics(zfs: Zfs, pools: Pools) -> None:
 
     assert before.stats is not None and after.stats is not None
     assert after.stats.bytes[2] - before.stats.bytes[2] >= 4 * MIB
+    assert after.stats.timestamp > before.stats.timestamp
     assert before.io_stats is not None and after.io_stats is not None
     [mirror] = after.vdevs
     for io_stats in (after.io_stats, mirror.io_stats, *(disk.io_stats for disk in mirror.children)):

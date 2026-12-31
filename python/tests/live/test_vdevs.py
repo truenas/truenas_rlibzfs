@@ -12,6 +12,7 @@ import pytest
 from truenas_rlibzfs import (
     Code,
     Health,
+    NewDevice,
     PoolStatus,
     ScanFunc,
     ScanState,
@@ -31,6 +32,7 @@ ALIKE = [
     ("mirror:2", "mirror:2 log mirror:2 special mirror:2 dedup mirror:3 cache device:1 device:1 spares device:1"),
     ("raidz1:3", "log device:1 special raidz1:3"),
     ("raidz1:3", "special raidz2:4 spares device:1 device:1"),
+    ("raidz2:4", "special mirror:2"),
 ]
 
 # Those that can be added only by force.
@@ -143,7 +145,8 @@ def test_replace(zfs: Zfs, pools: Pools, rebuild: bool) -> None:
     assert (layout(pool), paths(pool.vdevs)) == ("mirror:2", [new.path, second])
 
 
-def test_replace_with_what_is_at_the_same_path(zfs: Zfs, pools: Pools) -> None:
+@pytest.mark.parametrize("named", [False, True])
+def test_replace_with_what_is_at_the_same_path(zfs: Zfs, pools: Pools, named: bool) -> None:
     name = pools.create("mirror:2", mount=True)
     data = write(pools.root / name, MIB)
     pool = zfs.pool(name=name)
@@ -153,7 +156,8 @@ def test_replace_with_what_is_at_the_same_path(zfs: Zfs, pools: Pools) -> None:
     Path(first).write_bytes(b"")
     with open(first, "r+b") as file:
         file.truncate(128 * MIB)
-    zfs.replace_vdev(pool=name, device=first)
+    new = NewDevice(path=first, is_file=True) if named else None
+    zfs.replace_vdev(pool=name, device=first, new_device=new)
     zfs.wait_for_activity(pool=name, activity=WaitActivity.REPLACE)
     pool = zfs.pool(name=name)
     assert (pool.health, paths(pool.vdevs)) == (Health.ONLINE, [first, second])

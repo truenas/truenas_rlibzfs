@@ -130,6 +130,25 @@ CHANGES: list[tuple[Callable[[Zfs, str], object], str]] = [
         ),
         "zfs send POOL/fs@a | zfs receive POOL/copy",
     ),
+    (
+        lambda zfs, pool: zfs.local_replicate(
+            stream=SendStream(
+                snapshot=f"{pool}/fs@a",
+                replicate=True,
+                properties=True,
+                large_blocks=True,
+                embed_data=True,
+                compressed=True,
+                raw=True,
+            ),
+            target=f"{pool}/copy",
+            force=True,
+            resumable=True,
+            no_mount=True,
+            props={"atime": "off"},
+        ),
+        "zfs send -R -p -L -e -c -w POOL/fs@a | zfs receive -F -s POOL/copy (with -o property overrides)",
+    ),
 ]
 
 
@@ -141,3 +160,17 @@ def test_change_logs_a_line(zfs: Zfs, pools: Pools, change: Callable[[Zfs, str],
     before = commands(zfs, name)
     change(zfs, name)
     assert commands(zfs, name)[len(before) :] == [f"truenas-rlibzfs: {line.replace('POOL', name)}"]
+
+
+@pytest.mark.parametrize(("intermediates", "flag"), [(False, "-i"), (True, "-I")])
+def test_line_of_an_incremental_replication(zfs: Zfs, pools: Pools, intermediates: bool, flag: str) -> None:
+    name = pools.create()
+    source, target = f"{name}/fs", f"{name}/copy"
+    zfs.create_resource(name=source)
+    for snapshot in ("a", "b"):
+        zfs.create_snapshots(snapshots=f"{source}@{snapshot}")
+    zfs.local_replicate(stream=SendStream(snapshot=f"{source}@a"), target=target, no_mount=True)
+    delta = SendStream(snapshot=f"{source}@b", from_name=f"{source}@a", intermediates=intermediates)
+    zfs.local_replicate(stream=delta, target=target, no_mount=True)
+    line = f"zfs send {flag} {source}@a {source}@b | zfs receive {target}"
+    assert commands(zfs, name)[-1] == f"truenas-rlibzfs: {line}"
