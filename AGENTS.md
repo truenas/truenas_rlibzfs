@@ -105,7 +105,7 @@
 - Both also run each week, since ZFS, the kernel and Rust change without a
   commit here. Each names the trains in its matrix.
 - `debs.yml` builds the packages, compiles the C program with them and, for a
-  push to `main`, publishes them as the prerelease `main-nightly`.
+  push to `master`, publishes them as the prerelease `master-nightly`.
 
 ## Settled decisions
 

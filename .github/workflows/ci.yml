@@ -10,7 +10,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [ main ]
+    branches: [ master ]
   workflow_dispatch:
   # ZFS and Rust change without a push to this repo.
   schedule:

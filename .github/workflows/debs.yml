@@ -1,16 +1,16 @@
 # SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 # SPDX-License-Identifier: MIT
 #
-# Builds the Debian packages of the C library. Each push to main replaces those
-# of the prerelease main-nightly, whose manifest.json names them, as those of
-# the nightly releases of truenas/zfs and truenas/linux do:
-#   https://github.com/truenas/truenas_rlibzfs/releases/download/main-nightly/manifest.json
+# Builds the Debian packages of the C library. Each push to master replaces
+# those of the prerelease master-nightly, whose manifest.json names them, as
+# those of the nightly releases of truenas/zfs and truenas/linux do:
+#   https://github.com/truenas/truenas_rlibzfs/releases/download/master-nightly/manifest.json
 name: Debian packages
 
 on:
   pull_request:
   push:
-    branches: [ main ]
+    branches: [ master ]
   workflow_dispatch:
 
 # A push waits for the one before it, so that the newest packages are the last to be published.
@@ -107,7 +107,7 @@ jobs:
 
     - name: Replace the release
       run: |
-        gh release delete main-nightly --cleanup-tag --yes || true
-        gh release create main-nightly --prerelease --target "$GITHUB_SHA" --title "Nightly build of main" \
-          --notes "The packages of $GITHUB_SHA. The next push to main replaces them." \
+        gh release delete master-nightly --cleanup-tag --yes || true
+        gh release create master-nightly --prerelease --target "$GITHUB_SHA" --title "Nightly build of master" \
+          --notes "The packages of $GITHUB_SHA. The next push to master replaces them." \
           -- *.deb SHA256SUMS manifest.json
