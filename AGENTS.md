@@ -134,8 +134,8 @@ reasoning lives.
 - Ioctl results go from bytes to an `NvList` and then to typed structs. Typed
   code fills each struct in one pass over its list. That is faster than
   looking up each name, even through an index, so `NvList` keeps a plain
-  vector and a lookup scans it. A list with no size limit becomes a std map in
-  the typed layer.
+  vector and a lookup scans it. A list with no size limit that is looked up by
+  name becomes a std map in the typed layer.
 - Ioctl arguments go the other way: typed code appends each pair with
   `NvList::push` and packs the list. The fields of a struct and the keys of a
   map are distinct already, so the scan that `add` does to replace a repeated

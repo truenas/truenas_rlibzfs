@@ -5,12 +5,11 @@ binary layout of libnvpair and the ZFS kernel module, and in XDR.
 
 ## Scope
 
-This crate exists only as the layer between those bytes and the typed structs
-of `truenas_rlibzfs`. It packs the lists that the ioctls take, and it unpacks
-the lists they return for `truenas_rlibzfs` to map into structs. It is not a
-general-purpose nvlist library like libnvpair. Code that uses it does not work
-the way libzfs does, which keeps the lists it receives and looks names up in
-them one at a time.
+This crate exists only as the layer between those bytes and typed structs. It
+packs the lists that the ioctls take, and it unpacks the lists they return for
+its caller to map into structs. It is not a general-purpose nvlist library like
+libnvpair. Code that uses it does not work the way libzfs does, which keeps the
+lists it receives and looks names up in them one at a time.
 
 - An `NvList` is a plain vector of pairs. It keeps every pair of a stream in
   order, so a list packs back to the bytes it came from.
@@ -20,7 +19,7 @@ them one at a time.
   does not look for the name first, because the fields of a struct and the
   keys of a map are distinct already. `add` keeps the libnvpair rule of
   replacing a pair with the same name, and scans the list to do it.
-- A list with no size limit, such as the bookmarks of a dataset, the holds on a
+- A list with no size limit that is looked up by name, such as the holds on a
   snapshot or the user properties, becomes a std map in the typed layer rather
   than here.
 - The ioctls use the native encoding, because the kernel packs every result
