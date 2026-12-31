@@ -87,6 +87,8 @@ def test_new_name(zfs: Zfs, pools: Pools, where: list[str], temporary: bool) -> 
 def test_properties(zfs: Zfs, pools: Pools, where: list[str]) -> None:
     name = pools.create(mount=True)
     zfs.export_pool(name=name)
+    with refused(code=Code.PROPERTY_BAD_VALUE, subject="comment"):
+        zfs.import_pool(pool=name, paths=where, props={"readonly": "on", "comment": "x"})
     zfs.import_pool(pool=name, paths=where, props={"altroot": "/elsewhere", "readonly": "on"})
     pool = zfs.pool(name=name, props=["altroot", "readonly"])
     assert (pool.props["altroot"].text, pool.props["readonly"].text) == ("/elsewhere", "on")
@@ -101,9 +103,10 @@ def test_features(zfs: Zfs, pools: Pools, where: list[str]) -> None:
     zfs.export_pool(name=name)
     with refused(code=Code.PROPERTY_UNKNOWN, subject="feature@nosuch"):
         zfs.import_pool(pool=name, paths=where, features=["nosuch"])
-    zfs.import_pool(pool=name, paths=where, features=["edonr"])
-    features = zfs.pool(name=name).features
-    assert (features["edonr"], features["draid"]) == (FeatureState.ENABLED, FeatureState.DISABLED)
+    zfs.import_pool(pool=name, paths=where, props={"comment": "x"}, features=["edonr"])
+    pool = zfs.pool(name=name, props=["comment"])
+    assert (pool.features["edonr"], pool.features["draid"]) == (FeatureState.ENABLED, FeatureState.DISABLED)
+    assert pool.props["comment"].text == "x"
 
 
 def test_destroyed_pool(zfs: Zfs, pools: Pools, where: list[str]) -> None:

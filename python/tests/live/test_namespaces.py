@@ -12,7 +12,7 @@ from pathlib import Path
 from helpers import Pools, refused, run
 import pytest
 
-from truenas_rlibzfs import Code, NewDevice, Zfs
+from truenas_rlibzfs import Code, NewDevice, PoolScan, SendStream, Zfs
 
 
 def enter_namespaces() -> None:
@@ -85,9 +85,16 @@ def set_property(name: str, prop: str, value: str) -> None:
     Zfs().set_resource_properties(resource=name, props={prop: value})
 
 
-def snapshot_and_hold(name: str) -> None:
+def snapshot(name: str) -> None:
     Zfs().create_snapshots(snapshots=name)
+
+
+def hold(name: str) -> None:
     Zfs().hold_snapshots(snapshots=name, tag="inside")
+
+
+def estimate(name: str) -> None:
+    Zfs().estimate_send_size(SendStream(snapshot=name))
 
 
 def destroy_snapshot(name: str) -> None:
@@ -104,6 +111,30 @@ def export_pool(name: str) -> None:
 
 def destroy_pool(name: str) -> None:
     Zfs().destroy_pool(name)
+
+
+def scrub_pool(name: str) -> None:
+    Zfs().scan_pool(pool=name, scan=PoolScan.SCRUB)
+
+
+def clear_pool(name: str) -> None:
+    Zfs().clear_pool_errors(pool=name)
+
+
+def prune_pool(name: str) -> None:
+    Zfs().prune_dedup_table(pool=name, percentage=1)
+
+
+def set_pool_comment(name: str) -> None:
+    Zfs().set_pool_properties(pool=name, props={"comment": "x"})
+
+
+def read_pool_history(name: str) -> None:
+    list(Zfs().pool_history(pool=name))
+
+
+def read_events() -> None:
+    list(Zfs().events())
 
 
 def test_namespace_that_was_given_nothing(zfs: Zfs, pools: Pools, pool: str, tree: str, namespace: Namespace) -> None:
@@ -143,13 +174,22 @@ def test_two_namespaces(tree: str, namespace: Namespace) -> None:
         other.close()
 
 
+def test_namespace_within_the_one_that_was_given(tree: str, namespace: Namespace) -> None:
+    namespace.give(tree)
+    assert namespace.call(exists, tree)
+    namespace.call(enter_namespaces)
+    assert namespace.call(roots_seen) == []
+    assert not namespace.call(exists, tree)
+
+
 def test_changes_inside(zfs: Zfs, fs: str, tree: str, namespace: Namespace) -> None:
     namespace.give(tree)
     namespace.call(create, f"{tree}/new")
     assert zfs.resource_exists(f"{tree}/new")
     namespace.call(set_property, tree, "compression", "zstd")
     assert zfs.resource(name=tree, props=["compression"]).props["compression"].text == "zstd"
-    namespace.call(snapshot_and_hold, f"{tree}@inside")
+    for function in (snapshot, hold):
+        namespace.call(function, f"{tree}@inside")
     assert zfs.snapshot_holds(f"{tree}@inside").keys() == {"inside"}
 
     with refused(errnum=errno.EPERM):
@@ -164,11 +204,35 @@ def test_changes_inside(zfs: Zfs, fs: str, tree: str, namespace: Namespace) -> N
     assert zfs.resource_exists(f"{fs}/delX@s")
 
 
+def test_changes_to_a_neighbour(zfs: Zfs, fs: str, tree: str, namespace: Namespace) -> None:
+    namespace.give(tree)
+    neighbour = f"{fs}/delX"
+    with refused(code=Code.KERNEL_FAILED, errnum=errno.ENOENT):
+        namespace.call(set_property, neighbour, "compression", "zstd")
+    with refused(code=Code.KERNEL_FAILED, errnum=errno.ENOENT):
+        namespace.call(snapshot, f"{neighbour}@new")
+    with refused(code=Code.KERNEL_FAILED, errnum=errno.ENOENT):
+        namespace.call(hold, f"{neighbour}@s")
+    with refused(code=Code.REPLICATION_MISSING_SNAPSHOT, errnum=errno.ENOENT):
+        namespace.call(estimate, f"{neighbour}@s")
+    assert zfs.snapshot_holds(f"{neighbour}@s") == {}
+
+
 def test_pool_of_a_filesystem_that_was_given(zfs: Zfs, pools: Pools, namespace: Namespace) -> None:
     name = pools.create()
     zfs.create_resource(name=f"{name}/del", props={"zoned": "on"})
     namespace.give(f"{name}/del")
-    for function in (export_pool, destroy_pool):
+    for function in (
+        export_pool,
+        destroy_pool,
+        scrub_pool,
+        clear_pool,
+        prune_pool,
+        set_pool_comment,
+        read_pool_history,
+    ):
         with refused(errnum=errno.EPERM):
             namespace.call(function, name)
+    with refused(errnum=errno.EPERM):
+        namespace.call(read_events)
     assert zfs.pool_exists(name)

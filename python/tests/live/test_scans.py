@@ -96,6 +96,26 @@ def test_scrub_while_an_error_scrub_is_there(zfs: Zfs, pools: Pools, held_scans:
     zfs.scan_pool(pool=name, scan=PoolScan.SCRUB)
 
 
+def test_progress_of_an_error_scrub(zfs: Zfs, pools: Pools, held_scans: None) -> None:
+    name, _ = pools.create_with_lost_file()
+    zfs.scan_pool(pool=name, scan=PoolScan.ERROR_SCRUB)
+    running = scan_of(zfs, name)
+    assert (running.func, running.state) == (ScanFunc.NONE, ScanState.NONE)
+    assert (running.error_scrub_func, running.error_scrub_state) == (ScanFunc.ERRORSCRUB, ScanState.ERRORSCRUBBING)
+    assert (running.error_scrub_examined, running.pass_error_scrub_pause) == (0, 0)
+    assert running.error_scrub_to_be_examined > 0
+
+    zfs.scan_pool(pool=name, scan=PoolScan.PAUSE)
+    assert scan_of(zfs, name).pass_error_scrub_pause >= running.error_scrub_start > 0
+    zfs.scan_pool(pool=name, scan=PoolScan.ERROR_SCRUB)
+    assert scan_of(zfs, name).pass_error_scrub_pause == 0
+
+    zfs.scan_pool(pool=name, scan=PoolScan.STOP)
+    stopped = scan_of(zfs, name)
+    assert stopped.error_scrub_state == ScanState.CANCELED
+    assert stopped.error_scrub_end >= running.error_scrub_start
+
+
 @pytest.mark.parametrize(("rebuild", "code"), [(False, Code.POOL_RESILVERING), (True, Code.POOL_REBUILDING)])
 def test_scrub_while_a_new_device_is_filled(
     zfs: Zfs, pools: Pools, held_scans: None, rebuild: bool, code: Code

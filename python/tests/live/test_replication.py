@@ -4,6 +4,7 @@
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import errno
 import os
 from pathlib import Path
@@ -102,8 +103,18 @@ def test_what_cannot_be_sent(zfs: Zfs, fs: str, source: tuple[str, list[bytes]])
             zfs.send(stream=SendStream(snapshot=f"{name}@b", intermediates=True), output=out.fileno())
         with refused(code=Code.RESOURCE_BAD_NAME):
             zfs.send(stream=SendStream(snapshot=name), output=out.fileno())
+        zfs.create_resource(name=f"{fs}/other")
+        for snapshot in (f"{fs}/other@x", f"{name}@d"):
+            zfs.create_snapshots(snapshots=snapshot)
+        foreign = SendStream(snapshot=f"{name}@d", from_name=f"{fs}/other@x")
+        with refused(code=Code.REPLICATION_NOT_EARLIER):
+            zfs.send(stream=foreign, output=out.fileno())
+        with refused(code=Code.REPLICATION_NOT_SAME_FILESYSTEM):
+            zfs.send(stream=replace(foreign, intermediates=True), output=out.fileno())
     with refused(code=Code.CALL_ARGUMENT):
         zfs.send(stream=SendStream(snapshot=f"{name}@a"), output=-1)
+    with refused(code=Code.REPLICATION_MISSING_SNAPSHOT, errnum=errno.ENOENT):
+        zfs.estimate_send_size(SendStream(snapshot=f"{name}@nosuch"))
 
 
 def test_flags_of_a_stream(zfs: Zfs, fs: str, source: tuple[str, list[bytes]], tmp_path: Path) -> None:
@@ -118,6 +129,32 @@ def test_flags_of_a_stream(zfs: Zfs, fs: str, source: tuple[str, list[bytes]], t
     receive(zfs, plain, f"{fs}/props")
     prop = zfs.resource(name=f"{fs}/props", user_props=True).props["org:x"]
     assert (prop.text, prop.source) == ("y", Source.RECEIVED)
+
+
+def test_estimate_of_a_compressed_stream(zfs: Zfs, mounted: Path, source: tuple[str, list[bytes]]) -> None:
+    name, _ = source
+    (mounted / "source" / "text").write_bytes(b"text" * MIB)
+    zfs.create_snapshots(snapshots=f"{name}@d")
+    plain = SendStream(snapshot=f"{name}@d", from_name=f"{name}@c")
+    compressed = replace(plain, compressed=True)
+    assert zfs.estimate_send_size(compressed) < zfs.estimate_send_size(plain) // 4
+
+
+def test_properties_that_are_not_those_of_the_stream(
+    zfs: Zfs, fs: str, source: tuple[str, list[bytes]], tmp_path: Path
+) -> None:
+    (name, _), target, file = source, f"{fs}/target", tmp_path / "stream"
+    send(zfs, file, SendStream(snapshot=f"{name}@a", properties=True))
+    with file.open("rb") as stream:
+        zfs.receive(target=target, input=stream.fileno(), props={"org:x": "z"}, exclude=["recordsize"])
+    props = zfs.resource(name=target, props=["recordsize"], user_props=True).props
+    assert (props["org:x"].text, props["org:x"].source) == ("z", Source.LOCAL)
+    assert props["recordsize"].number == 128 * 1024
+
+
+def test_receiving_from_no_descriptor(zfs: Zfs, fs: str) -> None:
+    with refused(code=Code.CALL_ARGUMENT, subject="input"):
+        zfs.receive(target=f"{fs}/target", input=-1)
 
 
 def test_tree(zfs: Zfs, fs: str, mounted: Path, tmp_path: Path) -> None:
@@ -178,8 +215,9 @@ def test_resuming(
     assert receive(zfs, file, target, resumable=True).received == (wanted,)
     zfs.mount_resource(resource=target)
     assert (mounted / "target" / "data").read_bytes() == contents[incremental]
-    with refused(code=Code.REPLICATION_BAD_RESUME_TOKEN):
-        zfs.resume_send(stream=ResumeStream(token="1-abc"), output=1)
+    for token in ("1-abc", ""):
+        with refused(code=Code.REPLICATION_BAD_RESUME_TOKEN):
+            zfs.resume_send(stream=ResumeStream(token=token), output=1)
 
 
 def abort(zfs: Zfs, name: str) -> None:
