@@ -241,6 +241,22 @@ pub enum rlibzfs_code {
     RLIBZFS_E_POOL_VDEV = 808,
     /// The change was made, but its line could not be logged to the pool's history.
     RLIBZFS_E_POOL_HISTORY_NOT_LOGGED = 809,
+    /// A scrub of the pool runs.
+    RLIBZFS_E_POOL_SCRUBBING = 810,
+    /// A scrub of the pool is paused.
+    RLIBZFS_E_POOL_SCRUB_PAUSED = 811,
+    /// An error scrub of the pool runs.
+    RLIBZFS_E_POOL_ERROR_SCRUBBING = 812,
+    /// An error scrub of the pool is paused.
+    RLIBZFS_E_POOL_ERROR_SCRUB_PAUSED = 813,
+    /// A resilver of the pool runs.
+    RLIBZFS_E_POOL_RESILVERING = 814,
+    /// A sequential rebuild of the pool runs.
+    RLIBZFS_E_POOL_REBUILDING = 815,
+    /// The pool has no scrub to stop.
+    RLIBZFS_E_POOL_NOT_SCRUBBING = 816,
+    /// The pool does not have the feature enabled that the one of `failures` names.
+    RLIBZFS_E_POOL_NEEDS_FEATURE = 817,
 
     /// No vdev of the pool has the name.
     RLIBZFS_E_DEVICE_NOT_FOUND = 900,
@@ -585,7 +601,7 @@ fn library(error: &Error) -> About<'_> {
             }
         }
         Error::ResourceRefused { resource, reason } => resource_refusal(reason).of(resource),
-        Error::PoolRefused { pool, reason } => About::new(pool_code(reason)).of(pool),
+        Error::PoolRefused { pool, reason } => pool_refusal(reason).of(pool),
         Error::DeviceRefused { device, reason, .. } => About::new(device_code(reason)).of(device),
         Error::Import { pool, reason } => import(reason).of(pool),
         Error::PoolSearch { path, .. } => About::new(RLIBZFS_E_IMPORT_SEARCH).of(path),
@@ -696,9 +712,9 @@ fn resource_refusal(reason: &ResourceRefusal) -> About<'_> {
     }
 }
 
-fn pool_code(reason: &PoolRefusal) -> rlibzfs_code {
+fn pool_refusal(reason: &PoolRefusal) -> About<'_> {
     use rlibzfs_code::*;
-    match reason {
+    About::new(match reason {
         PoolRefusal::BadName(_) => RLIBZFS_E_POOL_BAD_NAME,
         PoolRefusal::NoStorage => RLIBZFS_E_POOL_NO_STORAGE,
         PoolRefusal::NothingToAdd => RLIBZFS_E_POOL_NOTHING_TO_ADD,
@@ -706,8 +722,21 @@ fn pool_code(reason: &PoolRefusal) -> rlibzfs_code {
         PoolRefusal::LegacyCompatibility => RLIBZFS_E_POOL_LEGACY_COMPATIBILITY,
         PoolRefusal::NoTrimSupport => RLIBZFS_E_POOL_NO_TRIM_SUPPORT,
         PoolRefusal::NotTrimming => RLIBZFS_E_POOL_NOT_TRIMMING,
+        PoolRefusal::Scrubbing => RLIBZFS_E_POOL_SCRUBBING,
+        PoolRefusal::ScrubPaused => RLIBZFS_E_POOL_SCRUB_PAUSED,
+        PoolRefusal::ErrorScrubbing => RLIBZFS_E_POOL_ERROR_SCRUBBING,
+        PoolRefusal::ErrorScrubPaused => RLIBZFS_E_POOL_ERROR_SCRUB_PAUSED,
+        PoolRefusal::Resilvering => RLIBZFS_E_POOL_RESILVERING,
+        PoolRefusal::Rebuilding => RLIBZFS_E_POOL_REBUILDING,
+        PoolRefusal::NotScrubbing => RLIBZFS_E_POOL_NOT_SCRUBBING,
+        PoolRefusal::NeedsFeature(feature) => {
+            return About {
+                items: vec![Item::Name(feature)],
+                ..About::new(RLIBZFS_E_POOL_NEEDS_FEATURE)
+            };
+        }
         PoolRefusal::Vdev { .. } => RLIBZFS_E_POOL_VDEV,
-    }
+    })
 }
 
 fn device_code(reason: &DeviceRefusal) -> rlibzfs_code {

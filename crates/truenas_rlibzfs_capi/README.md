@@ -47,3 +47,10 @@ when one of them is old. With cbindgen 0.29.4 installed, this writes them again.
 ```sh
 TRUENAS_RLIBZFS_WRITE_HEADERS=1 cargo test -p truenas_rlibzfs_capi --test header
 ```
+
+The declarations of the Python library are made from the headers, so write them
+again too.
+
+```sh
+python3 python/mkabi.py
+```

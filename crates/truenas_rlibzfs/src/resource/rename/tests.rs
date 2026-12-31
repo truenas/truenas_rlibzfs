@@ -15,7 +15,7 @@ use crate::snapshot::model::{Model, kernel, prop_entry, state};
 
 fn rename<'a>(from: &'a str, to: &'a str) -> RenameResourceArgs<'a> {
     RenameResourceArgs {
-        from,
+        resource: from,
         to,
         ..RenameResourceArgs::default()
     }

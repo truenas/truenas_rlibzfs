@@ -43,7 +43,7 @@ pub unsafe extern "C" fn rlibzfs_add_vdevs(zfs: *const rlibzfs, args: *const rli
 pub struct rlibzfs_attach_vdev_args {
     /// The pool. It has to be given.
     pub pool: *const c_char,
-    /// The vdev to attach to, which is a device, a mirror or a RAID-Z. It has to be given.
+    /// What to attach to, which is a RAID-Z, a device on its own or one of a mirror. It has to be given.
     pub device: *const c_char,
     /// The new device.
     pub new_device: rlibzfs_new_device,

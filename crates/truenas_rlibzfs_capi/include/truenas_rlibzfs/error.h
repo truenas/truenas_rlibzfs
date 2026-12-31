@@ -225,6 +225,22 @@ enum rlibzfs_code {
     RLIBZFS_E_POOL_VDEV = 808,
     // The change was made, but its line could not be logged to the pool's history.
     RLIBZFS_E_POOL_HISTORY_NOT_LOGGED = 809,
+    // A scrub of the pool runs.
+    RLIBZFS_E_POOL_SCRUBBING = 810,
+    // A scrub of the pool is paused.
+    RLIBZFS_E_POOL_SCRUB_PAUSED = 811,
+    // An error scrub of the pool runs.
+    RLIBZFS_E_POOL_ERROR_SCRUBBING = 812,
+    // An error scrub of the pool is paused.
+    RLIBZFS_E_POOL_ERROR_SCRUB_PAUSED = 813,
+    // A resilver of the pool runs.
+    RLIBZFS_E_POOL_RESILVERING = 814,
+    // A sequential rebuild of the pool runs.
+    RLIBZFS_E_POOL_REBUILDING = 815,
+    // The pool has no scrub to stop.
+    RLIBZFS_E_POOL_NOT_SCRUBBING = 816,
+    // The pool does not have the feature enabled that the one of `failures` names.
+    RLIBZFS_E_POOL_NEEDS_FEATURE = 817,
     // No vdev of the pool has the name.
     RLIBZFS_E_DEVICE_NOT_FOUND = 900,
     // The device is a hot spare that is not in use.

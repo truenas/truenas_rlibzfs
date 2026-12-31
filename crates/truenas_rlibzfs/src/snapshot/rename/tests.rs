@@ -65,7 +65,7 @@ fn a_rename_to_the_name_it_has_is_refused_before_anything_is_sent_for_a_snapshot
     }
     let e = zfs
         .rename_resource(&crate::RenameResourceArgs {
-            from: "tank",
+            resource: "tank",
             to: "tank",
             ..crate::RenameResourceArgs::default()
         })

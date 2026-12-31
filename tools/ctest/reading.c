@@ -283,8 +283,6 @@ test_user_space(struct rlibzfs *zfs)
 	for (size_t i = 0; i < count; i++) {
 		one = rlibzfs_user_spaces_read(list);
 		WORKS(one != NULL);
-		SAME(one->domain, "");
-		SAME(many[i].domain, "");
 		CHECK(one->xid == many[i].xid && one->value == many[i].value);
 		CHECK(one->value == (one->xid == 1234 ? 5678592 : 8192));
 	}

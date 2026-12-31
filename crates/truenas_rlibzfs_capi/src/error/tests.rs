@@ -143,7 +143,7 @@ fn resource_refusals() -> [ResourceRefusal; 22] {
     ]
 }
 
-fn pool_refusals() -> [PoolRefusal; 8] {
+fn pool_refusals() -> [PoolRefusal; 16] {
     [
         PoolRefusal::BadName(NameError::TooLong),
         PoolRefusal::NoStorage,
@@ -152,6 +152,14 @@ fn pool_refusals() -> [PoolRefusal; 8] {
         PoolRefusal::LegacyCompatibility,
         PoolRefusal::NoTrimSupport,
         PoolRefusal::NotTrimming,
+        PoolRefusal::Scrubbing,
+        PoolRefusal::ScrubPaused,
+        PoolRefusal::ErrorScrubbing,
+        PoolRefusal::ErrorScrubPaused,
+        PoolRefusal::Resilvering,
+        PoolRefusal::Rebuilding,
+        PoolRefusal::NotScrubbing,
+        PoolRefusal::NeedsFeature("resilver_defer"),
         PoolRefusal::Vdev {
             class: VdevClass::Log,
             index: 1,
@@ -538,6 +546,16 @@ fn a_missing_log_mirror_is_named_by_its_devices() {
     let error = described(import_error(ImportError::MissingLog(vec![mirror])));
     let names: Vec<_> = failures(&error).iter().map(|failure| text(failure.name)).collect();
     assert_eq!(names, ["sda", "sdb"]);
+}
+
+#[test]
+fn a_scan_that_needs_a_feature_names_it() {
+    let error = described(Error::PoolRefused {
+        pool: "tank".into(),
+        reason: PoolRefusal::NeedsFeature("resilver_defer"),
+    });
+    let names: Vec<_> = failures(&error).iter().map(|failure| text(failure.name)).collect();
+    assert_eq!((text(read(&error).subject), names), ("tank", vec!["resilver_defer"]));
 }
 
 #[test]

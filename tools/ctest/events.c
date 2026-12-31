@@ -49,9 +49,13 @@ test_queue(struct rlibzfs *zfs)
 	CHECK(rlibzfs_events_read(list) == NULL);
 	FAILED(RLIBZFS_E_KERNEL_FAILED, EINTR);
 	free(output("zfs create " POOL "/event"));
-	event = rlibzfs_events_read(list);
-	WORKS(event != NULL);
-	CHECK(strncmp(event->event_class, "sysevent.fs.zfs.", 16) == 0);
+	do {
+		event = rlibzfs_events_read(list);
+		WORKS(event != NULL);
+	} while (event->history == NULL || strcmp(event->history->internal_name, "create") != 0);
+	SAME(event->event_class, "sysevent.fs.zfs.history_event");
+	SAME(event->pool, POOL);
+	SAME(event->history->resource, POOL "/event");
 	rlibzfs_events_close(list);
 	free(output("zfs destroy " POOL "/event"));
 }

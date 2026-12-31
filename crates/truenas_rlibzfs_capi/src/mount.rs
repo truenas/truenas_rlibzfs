@@ -119,7 +119,7 @@ pub struct rlibzfs_unmount_resource_args {
     pub mount_point: *const c_char,
     /// Unmounts the filesystems beneath it too, but for those with `mountpoint=legacy`.
     pub recursive: MaybeUninit<bool>,
-    /// Unmounts what is busy too.
+    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     pub force: MaybeUninit<bool>,
     /// Detaches what is busy, which is then unmounted once it no longer is.
     pub lazy: MaybeUninit<bool>,

@@ -102,7 +102,8 @@ pub struct UnmountResourceArgs<'a> {
     /// Whether each mounted filesystem beneath is unmounted too, but for one with `mountpoint=legacy`, as
     /// `zfs_unmountall` unmounts them.
     pub recursive: bool,
-    /// Whether a busy mount is unmounted anyway (`MNT_FORCE`).
+    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs unmount -f` unmounts them. ZFS on Linux ignores the
+    /// flag, so a busy mount stays.
     pub force: bool,
     /// Whether a busy mount is detached now and unmounted when it is no longer busy (`MNT_DETACH`).
     pub lazy: bool,

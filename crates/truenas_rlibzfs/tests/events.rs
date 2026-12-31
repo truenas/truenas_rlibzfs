@@ -62,10 +62,7 @@ impl Drop for Param {
 }
 
 fn history_str(event: &Event) -> Option<&str> {
-    match event.list.get("history_internal_str") {
-        Some(truenas_rlibzfs::truenas_nvpair::NvValue::String(s)) => s.to_str().ok(),
-        _ => None,
-    }
+    event.history.as_ref()?.internal_str.as_deref()
 }
 
 #[test]

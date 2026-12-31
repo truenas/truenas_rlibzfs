@@ -111,7 +111,7 @@ fn a_replication_of_a_clone_of_a_snapshot_beneath_it_is_refused_with_what_waits_
     for from in [None, Some("@s1")] {
         let stream = SendStream {
             snapshot: "pool/t@s2",
-            from,
+            from_name: from,
             replicate: true,
             ..SendStream::default()
         };
@@ -144,7 +144,7 @@ fn a_replication_from_a_snapshot_skips_the_ones_between_unless_a_clone_was_made_
     let mut resources = vec![("pool/r", 1), ("pool/r@s1", 10), ("pool/r@s2", 20), ("pool/r@s3", 30)];
     let stream = SendStream {
         snapshot: "pool/r@s3",
-        from: Some("@s1"),
+        from_name: Some("@s1"),
         replicate: true,
         ..SendStream::default()
     };
@@ -178,7 +178,7 @@ fn a_replicated_filesystem_without_the_incremental_source_goes_whole() {
     );
     let stream = SendStream {
         snapshot: "pool/r@s2",
-        from: Some("pool/r@s1"),
+        from_name: Some("pool/r@s1"),
         replicate: true,
         ..SendStream::default()
     };
@@ -192,7 +192,7 @@ fn a_replicated_filesystem_without_the_incremental_source_goes_whole() {
 fn intermediates_go_each_from_the_one_before_and_a_clone_s_first_from_its_origin() {
     let stream = SendStream {
         snapshot: "pool/f@s4",
-        from: Some("@s2"),
+        from_name: Some("@s2"),
         intermediates: true,
         ..SendStream::default()
     };
@@ -207,7 +207,7 @@ fn intermediates_go_each_from_the_one_before_and_a_clone_s_first_from_its_origin
     resources.extend([("pool/c", 25), ("pool/c@s3", 35), ("pool/c@s5", 50)]);
     let clone = SendStream {
         snapshot: "pool/c@s5",
-        from: Some("pool/f@s2"),
+        from_name: Some("pool/f@s2"),
         intermediates: true,
         ..SendStream::default()
     };
@@ -229,7 +229,7 @@ fn intermediates_go_each_from_the_one_before_and_a_clone_s_first_from_its_origin
 fn an_incremental_source_after_the_snapshot_sent_fails_before_anything_is_sent() {
     let replicate = SendStream {
         snapshot: "pool/f@s2",
-        from: Some("@s3"),
+        from_name: Some("@s3"),
         replicate: true,
         ..SendStream::default()
     };
@@ -255,7 +255,7 @@ fn a_send_of_many_snapshots_takes_a_snapshot_of_its_own_or_its_origin_as_source_
     let refused = |from, intermediates| {
         let stream = SendStream {
             snapshot: "pool/f@s4",
-            from,
+            from_name: from,
             intermediates,
             replicate: !intermediates,
             ..SendStream::default()
@@ -307,7 +307,7 @@ fn a_single_send_takes_a_source_from_its_own_history_only_and_any_bookmark() {
     let single = |from| {
         let stream = SendStream {
             snapshot: "pool/c@s3",
-            from: Some(from),
+            from_name: Some(from),
             ..SendStream::default()
         };
         job(model(&resources, &[("pool/c", "pool/f@s2")]), stream)
@@ -332,7 +332,7 @@ fn a_single_send_takes_a_source_from_its_own_history_only_and_any_bookmark() {
     );
     let stream = SendStream {
         snapshot: "pool/f@s2",
-        from: Some("@s4"),
+        from_name: Some("@s4"),
         properties: true,
         ..SendStream::default()
     };
@@ -341,7 +341,7 @@ fn a_single_send_takes_a_source_from_its_own_history_only_and_any_bookmark() {
         ReplicationError::NotEarlier(_)
     ));
     let with_props = SendStream {
-        from: Some("@s1"),
+        from_name: Some("@s1"),
         ..stream
     };
     let job_of = job(model(&FOUR, &[]), with_props).unwrap();
@@ -377,7 +377,7 @@ fn a_compound_stream_ends_after_a_failed_snapshot_and_holds_what_it_sends_until_
     let args = SendArgs {
         stream: SendStream {
             snapshot: "pool/f@s4",
-            from: Some("@s1"),
+            from_name: Some("@s1"),
             intermediates: true,
             ..SendStream::default()
         },
@@ -421,7 +421,7 @@ fn a_single_stream_with_properties_ends_only_once_it_was_sent_and_holds_nothing(
         let (zfs, model) = kernel(tree);
         let stream = SendStream {
             snapshot: "pool/f@s3",
-            from: Some("@s1"),
+            from_name: Some("@s1"),
             properties: true,
             ..SendStream::default()
         };
@@ -470,7 +470,7 @@ fn an_estimate_adds_up_each_stream_from_the_snapshot_before_it_and_a_clone_s_fir
     let (zfs, model) = kernel(model(&resources, &[("pool/c", "pool/f@s2")]));
     let stream = SendStream {
         snapshot: "pool/c@s5",
-        from: Some("pool/f@s2"),
+        from_name: Some("pool/f@s2"),
         intermediates: true,
         ..SendStream::default()
     };
@@ -503,7 +503,7 @@ fn a_send_of_many_snapshots_holds_nothing_on_a_read_only_pool_or_one_older_than_
         let (zfs, model) = kernel(tree);
         let stream = SendStream {
             snapshot: "pool/f@s4",
-            from: Some("@s3"),
+            from_name: Some("@s3"),
             intermediates: true,
             ..SendStream::default()
         };
@@ -537,7 +537,7 @@ fn an_output_not_open_for_writing_is_refused_before_anything_is_held_or_sent() {
         .send(&SendArgs {
             stream: SendStream {
                 snapshot: "pool/f@s4",
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 ..SendStream::default()
             },

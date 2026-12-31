@@ -396,7 +396,7 @@ fn an_incremental_replication_after_renames_destroys_and_a_promote_leaves_the_tr
 
     live.zfs
         .rename_resource(&RenameResourceArgs {
-            from: &name("/a/c"),
+            resource: &name("/a/c"),
             to: &name("/b/c"),
             ..RenameResourceArgs::default()
         })
@@ -899,8 +899,8 @@ fn replicated(live: &Live, args: &LocalReplicateArgs<'_>) -> (Result<ReceiveSumm
 fn assert_progress(what: &str, seen: &[SendStatus], total: usize) {
     assert!(!seen.is_empty(), "{what}: no progress was seen");
     for pair in seen.windows(2) {
-        assert!(pair[0].index <= pair[1].index, "{what}: {pair:?}");
-        if pair[0].index == pair[1].index {
+        assert!(pair[0].stream_index <= pair[1].stream_index, "{what}: {pair:?}");
+        if pair[0].stream_index == pair[1].stream_index {
             assert_eq!(pair[0].snapshot, pair[1].snapshot, "{what}");
             assert!(
                 pair[0].bytes <= pair[1].bytes && pair[0].blocks <= pair[1].blocks,
@@ -910,7 +910,7 @@ fn assert_progress(what: &str, seen: &[SendStatus], total: usize) {
     }
     let mut last: BTreeMap<usize, u64> = BTreeMap::new();
     for status in seen {
-        last.insert(status.index, status.bytes);
+        last.insert(status.stream_index, status.bytes);
     }
     assert!(
         last.values().sum::<u64>() <= total as u64,
@@ -930,7 +930,7 @@ fn a_local_replication_leaves_the_tree_and_history_line_truenas_pylibzfs_local_r
     let (s1, s3) = (format!("{fs}@s1"), format!("{fs}@s3"));
     let tree = |snapshot, from| SendStream {
         snapshot,
-        from,
+        from_name: from,
         intermediates: from.is_some(),
         replicate: true,
         properties: true,

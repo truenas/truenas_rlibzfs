@@ -142,7 +142,8 @@ pub fn read_vdev_label(device: impl AsFd) -> Result<Option<VdevLabel>, Error> {
 /// It then waits until the device has written them.
 ///
 /// It does not check whether a pool uses the device. The kernel refuses to open a block device of an imported pool
-/// with `O_EXCL`.
+/// with `O_EXCL`. ZFS writes to a block device past the page cache, which may hold an older label, so open one with
+/// `O_DIRECT`.
 ///
 /// # Errors
 ///

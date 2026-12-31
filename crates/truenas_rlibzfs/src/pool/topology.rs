@@ -99,8 +99,9 @@ pub struct AddVdevsArgs<'a> {
 pub struct AttachVdevArgs<'a> {
     /// The pool.
     pub pool: &'a str,
-    /// The vdev to attach to, [named as `zpool` names one](crate#naming-a-vdev). A device becomes a mirror with the new
-    /// one, a mirror grows wider, and a raidz grows by it with the pool's `raidz_expansion` feature.
+    /// The device or raidz to attach to, [named as `zpool` names one](crate#naming-a-vdev). A device on its own becomes
+    /// a mirror with the new one, the mirror that a device is part of grows wider, and a raidz grows by it with the
+    /// pool's `raidz_expansion` feature.
     pub device: &'a str,
     /// The new device.
     pub new_device: Device<'a>,

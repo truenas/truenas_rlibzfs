@@ -184,7 +184,8 @@ pub struct rlibzfs_scan_pool_args {
 }
 
 /// Starts or stops a scrub or resilver, as `zpool scrub` and `zpool resilver` do. What it starts goes on after the call
-/// returns.
+/// returns. When another scan or a rebuild is in the way, the code of the error says which, such as
+/// `RLIBZFS_E_POOL_SCRUBBING`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlibzfs_scan_pool(zfs: *const rlibzfs, args: *const rlibzfs_scan_pool_args) -> c_int {
     // SAFETY: the caller keeps the header's rules.

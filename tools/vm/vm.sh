@@ -11,12 +11,15 @@
 #   vm.sh test       build the tests of the ZFS crates and the C library here,
 #                    then build the test pools there and run all of the tests,
 #                    whose output is kept in tests.log beside the disk
+#   vm.sh pytest [ARG...]
+#                    do the same with the live tests of the Python library,
+#                    which pytest runs with the arguments
 #   vm.sh ssh CMD    run CMD in the VM as root
 #   vm.sh stop       power the VM off
 #
 # TRAIN picks the train (master by default) and RLIBZFS_VM_DIR the directory
-# that holds the images. QEMU uses KVM when /dev/kvm is writable and emulates
-# the CPU otherwise, which is many times slower.
+# that holds the images and what a VM writes. QEMU uses KVM when /dev/kvm is
+# writable and emulates the CPU otherwise, which is many times slower.
 set -euo pipefail
 
 train=${TRAIN:-master}
@@ -129,7 +132,8 @@ setup() {
 	vm_scp "$dir"/debs/*/*.deb root@127.0.0.1:/root/debs/
 	vm_ssh "export DEBIAN_FRONTEND=noninteractive
 		echo 'Acquire::Retries \"5\";' >/etc/apt/apt.conf.d/80-retries &&
-		apt-get update -q && apt-get install -y -q /root/debs/*.deb && depmod -a '$release' &&
+		apt-get update -q && apt-get install -y -q /root/debs/*.deb python3-pytest python3-pytest-xdist &&
+		depmod -a '$release' &&
 		rm -rf /root/debs && touch /etc/cloud/cloud-init.disabled"
 	halt
 	echo "$release" >"$dir/kernel-release"
@@ -140,7 +144,8 @@ start() {
 		echo "run $0 setup first" >&2
 		exit 1
 	fi
-	boot -snapshot
+	# QEMU keeps what the VM writes in TMPDIR, or else in /var/tmp.
+	TMPDIR=$dir boot -snapshot
 	local booted
 	booted=$(vm_ssh uname -r)
 	if [ "$booted" != "$(cat "$dir/kernel-release")" ]; then
@@ -184,17 +189,33 @@ run_tests() {
 	[ -z "$failed" ] || { echo "failed:$failed"; exit 1; }' 2>&1 | tee "$dir/tests.log"
 }
 
+run_pytest() {
+	local ctest
+	ctest=$("$repo/tools/ctest/build.sh")
+	vm_ssh 'rm -rf /var/tmp/rlibzfs-pytest && mkdir /var/tmp/rlibzfs-pytest'
+	vm_scp -r "$repo/python" "$repo/tools/fixture.sh" "$(dirname "$ctest")"/libtruenas_rlibzfs.so.* \
+		root@127.0.0.1:/var/tmp/rlibzfs-pytest/
+	vm_ssh "cd /var/tmp/rlibzfs-pytest && bash fixture.sh rlibzfs &&
+		env LD_LIBRARY_PATH=/var/tmp/rlibzfs-pytest PYTHONPATH=python \
+			TRUENAS_RLIBZFS_REQUIRE_ZFS=1 TRUENAS_RLIBZFS_TEST_POOL=rlibzfs \
+			python3 -m pytest -n auto python/tests/live ${*@Q}" 2>&1 | tee "$dir/tests.log"
+}
+
 case ${1:-} in
 setup) setup ;;
 start) start ;;
 test) run_tests ;;
+pytest)
+	shift
+	run_pytest "$@"
+	;;
 ssh)
 	shift
 	vm_ssh "$@"
 	;;
 stop) halt ;;
 *)
-	sed -n '5,19p' "$0" | cut -c3-
+	sed -n '5,22p' "$0" | cut -c3-
 	exit 2
 	;;
 esac

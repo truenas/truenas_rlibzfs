@@ -5,15 +5,16 @@
 use std::ffi::{c_char, c_int};
 use std::mem::MaybeUninit;
 
-use truenas_rlibzfs::{ErrorEntry, Event, EventSeek, Events, History, HistoryRecord, PoolHistoryArgs};
+use truenas_rlibzfs::{ErrorEntry, Event, EventSeek, Events, History, HistoryRecord, PoolHistoryArgs, VdevState};
 
 use crate::RLIBZFS_NONE;
 use crate::block::Arena;
 use crate::call::{answer, close, opened, pointer, result, status, text};
-use crate::give::{Give, array, convert, give, rlibzfs_nvlist};
+use crate::give::{Give, GiveStruct, array, convert, give, rlibzfs_nvlist};
 use crate::handle::{library, rlibzfs};
 use crate::listing::{Listing, listing};
 use crate::take::{arg, required, take};
+use crate::vdev::rlibzfs_vdev_state;
 
 /// For `rlibzfs_events_seek()`: before the oldest event that the kernel keeps.
 pub const RLIBZFS_EVENTS_START: u64 = 0;
@@ -35,6 +36,18 @@ pub struct rlibzfs_event {
     pub time_nsec: i64,
     /// How many events the listing missed just before this one, because the kernel dropped or did not post them.
     pub dropped: u64,
+    /// The pool that it is about, or NULL.
+    pub pool: *const c_char,
+    /// The pool's GUID.
+    pub pool_guid: u64,
+    /// The GUID of the vdev that it is about.
+    pub vdev_guid: u64,
+    /// The path of that vdev, or NULL.
+    pub vdev_path: *const c_char,
+    /// The state that the vdev was in, or 0 for an event that does not say.
+    pub vdev_state: MaybeUninit<rlibzfs_vdev_state>,
+    /// The internal record of the pool's history that a `sysevent.fs.zfs.history_event` is about, and otherwise NULL.
+    pub history: *const rlibzfs_history_record,
     /// Every pair of the event.
     pub list: rlibzfs_nvlist,
 }
@@ -48,6 +61,12 @@ impl Give for Event {
             class,
             time: (time_sec, time_nsec),
             dropped,
+            pool,
+            pool_guid,
+            vdev_guid,
+            vdev_path,
+            vdev_state,
+            history,
             list,
         } = self;
         rlibzfs_event {
@@ -56,6 +75,12 @@ impl Give for Event {
             time_sec: *time_sec,
             time_nsec: *time_nsec,
             dropped: *dropped,
+            pool: pool.give(arena),
+            pool_guid: pool_guid.give(arena),
+            vdev_guid: vdev_guid.give(arena),
+            vdev_path: vdev_path.give(arena),
+            vdev_state: vdev_state.unwrap_or(VdevState::Unknown).give(arena),
+            history: history.give(arena),
             list: list.give(arena),
         }
     }
@@ -188,6 +213,8 @@ impl Give for HistoryRecord {
         } => rlibzfs_history_record { output_size, errnum, elapsed_ns, other })
     }
 }
+
+impl GiveStruct for HistoryRecord {}
 
 /// A listing of a pool's history.
 #[derive(Debug)]

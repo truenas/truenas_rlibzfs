@@ -308,7 +308,7 @@ pub unsafe extern "C" fn rlibzfs_create_pool(zfs: *const rlibzfs, args: *const r
 pub struct rlibzfs_destroy_pool_args {
     /// The pool. It has to be given.
     pub name: *const c_char,
-    /// Unmounts what is busy too.
+    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     pub force: MaybeUninit<bool>,
 }
 

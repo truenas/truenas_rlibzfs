@@ -8,4 +8,7 @@
 /debian/files
 /debian/libtruenas-rlibzfs-dev
 /debian/libtruenas-rlibzfs1
+/debian/python3-truenas-rlibzfs
+/debian/*.debhelper
 /debian/*.substvars
+__pycache__/

@@ -81,6 +81,17 @@ jobs:
       if: ${{ !cancelled() }}
       run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
+    - name: ruff and mypy
+      if: ${{ !cancelled() }}
+      working-directory: python
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        PATH=$RUNNER_TEMP/venv/bin:$PATH
+        pip install ruff==0.16.0 mypy==2.5.0 pytest==8.3.5
+        ruff check
+        ruff format --check
+        mypy
+
   # Compares the crates with the source of ZFS and with programs that are built from it.
   test:
     name: tests (${{ matrix.name }})
@@ -114,7 +125,9 @@ jobs:
         path: zfs
 
     - name: Install build dependencies
-      run: sudo apt-get update && sudo apt-get install -y libssl-dev libtirpc-dev pkg-config zlib1g-dev
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libssl-dev libtirpc-dev pkg-config python3-pytest zlib1g-dev
 
     - name: Install Rust
       env:
@@ -148,10 +161,18 @@ jobs:
       run: cargo test --workspace --release --no-fail-fast
 
     - name: Call the C library from C
+      id: ctest
       if: ${{ !cancelled() && steps.oracles.outcome == 'success' }}
       run: |
         tools/ctest/build.sh
         target/ctest/ctest
+
+    - name: Call the C library from Python
+      if: ${{ !cancelled() && steps.ctest.outcome == 'success' }}
+      env:
+        LD_LIBRARY_PATH: ${{ github.workspace }}/target/ctest
+        PYTHONPATH: python
+      run: python3 -m pytest python/tests
 
   fuzz:
     name: fuzz targets

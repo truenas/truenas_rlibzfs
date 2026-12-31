@@ -40,14 +40,14 @@ pub struct SendStream<'a> {
     /// cloned from or that one's origin, by its full name, or a bookmark of one. `@name` and `#name` name a snapshot
     /// or bookmark of the snapshot's own filesystem or volume, as `zfs send` takes them. `None` sends the whole
     /// snapshot.
-    pub from: Option<&'a str>,
-    /// Each snapshot after `from` up to `snapshot` as a stream of its own (`-I`), all in one compound stream. It
-    /// takes a `from`, which must be a snapshot of the same filesystem or volume, or its origin.
+    pub from_name: Option<&'a str>,
+    /// Each snapshot after `from_name` up to `snapshot` as a stream of its own (`-I`), all in one compound stream. It
+    /// takes a `from_name`, which must be a snapshot of the same filesystem or volume, or its origin.
     pub intermediates: bool,
     /// The filesystem or volume, each beneath it and their properties and snapshots (`-R`), in one compound stream
-    /// that a receive turns into the same tree. Without `from` it carries every snapshot up to `snapshot`. With it,
-    /// only the snapshots after `from`, or with `intermediates` each one between, and a filesystem or volume that
-    /// lacks `from` goes whole, or from its origin.
+    /// that a receive turns into the same tree. Without `from_name` it carries every snapshot up to `snapshot`. With
+    /// it, only the snapshots after `from_name`, or with `intermediates` each one between, and a filesystem or volume
+    /// that lacks `from_name` goes whole, or from its origin.
     pub replicate: bool,
     /// The properties of the filesystem or volume (`-p`), in a compound stream. `replicate` carries them anyway.
     pub properties: bool,
@@ -325,7 +325,7 @@ fn is_before(tree: &Zfs, (earlier, earlier_txg): (&str, u64), (later, later_txg)
 fn send_job(tree: &Zfs, stream: &SendStream<'_>) -> Result<SendJob, Error> {
     check_name(stream.snapshot, ZfsTypes::SNAPSHOT, false)?;
     let (fs, to) = stream.snapshot.split_once('@').expect("a snapshot name");
-    let from = stream.from.map(|from| match from.chars().next() {
+    let from = stream.from_name.map(|from| match from.chars().next() {
         Some('@' | '#') => format!("{fs}{from}"),
         _ => from.to_owned(),
     });

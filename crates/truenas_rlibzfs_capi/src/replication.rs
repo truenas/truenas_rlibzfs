@@ -6,8 +6,9 @@ use std::ffi::{c_char, c_int};
 use std::mem::MaybeUninit;
 
 use truenas_rlibzfs::{
-    Error, LocalReplicateArgs, LocalStream, PropertyNotReceived, ReceiveArgs, ReceiveSummary, ReplicationCancel,
-    ReplicationError, ResumeSendArgs, ResumeStream, ResumeToken, SendArgs, SendProgress, SendStatus, SendStream,
+    Error, LocalReplicateArgs, LocalStream, NewValue, PropertyNotReceived, ReceiveArgs, ReceiveSummary,
+    ReplicationCancel, ReplicationError, ResumeSendArgs, ResumeStream, ResumeToken, SendArgs, SendProgress, SendStatus,
+    SendStream,
 };
 
 use crate::block::{Arena, Owned};
@@ -27,8 +28,8 @@ pub struct rlibzfs_send_stream {
     pub snapshot: *const c_char,
     /// The snapshot or bookmark that an incremental stream starts from, as `zfs send -i` takes it, or NULL for a full
     /// stream.
-    pub from: *const c_char,
-    /// Sends each snapshot after `from` too, as `zfs send -I` does.
+    pub from_name: *const c_char,
+    /// Sends each snapshot after `from_name` too, as `zfs send -I` does.
     pub intermediates: MaybeUninit<bool>,
     /// Sends the filesystem or volume with everything beneath it, their properties and their snapshots, as
     /// `zfs send -R` does.
@@ -51,7 +52,7 @@ impl<'a> Take<SendStream<'a>> for rlibzfs_send_stream {
         // SAFETY: as the caller says.
         Ok(unsafe {
             take!(&raw const self, rlibzfs_send_stream => SendStream {
-                snapshot, from, intermediates, replicate, properties, large_blocks, embed_data, compressed, raw,
+                snapshot, from_name, intermediates, replicate, properties, large_blocks, embed_data, compressed, raw,
             })
         })
     }
@@ -115,7 +116,7 @@ pub struct rlibzfs_send_status {
     /// The snapshot whose stream it is.
     pub snapshot: *const c_char,
     /// What the stream starts from if it is incremental, or NULL.
-    pub from: *const c_char,
+    pub from_name: *const c_char,
     /// Bytes written so far.
     pub bytes: u64,
     /// Blocks read so far.
@@ -123,12 +124,12 @@ pub struct rlibzfs_send_status {
     /// The size in bytes that the kernel expects the stream to have.
     pub estimate: u64,
     /// Which stream of the send it is, from 0. A send of several snapshots writes a stream for each.
-    pub index: usize,
+    pub stream_index: usize,
     /// How many streams the send writes.
-    pub count: usize,
+    pub stream_count: usize,
 }
 
-give!(SendStatus => rlibzfs_send_status { snapshot, from, bytes, blocks, estimate, index, count });
+give!(SendStatus => rlibzfs_send_status { snapshot, from_name, bytes, blocks, estimate, stream_index, stream_count });
 
 /// Reads how far a send has got. It returns NULL with `errno` 0 while the send writes no stream. Only the process that
 /// sends can read it.
@@ -355,13 +356,22 @@ pub struct rlibzfs_receive_args {
     pub props: *const rlibzfs_new_prop,
     /// How many there are.
     pub num_props: usize,
-    /// The names of properties of the stream that are not received, as `zfs receive -x` takes them.
+    /// The names of properties of the stream that are not received, as `zfs receive -x` takes them. None of them can be
+    /// among `props`.
     pub exclude: *const *const c_char,
     /// How many there are.
     pub num_exclude: usize,
     /// The key that makes what is received an encryption root, or NULL. A raw stream keeps the key that it was
     /// encrypted with.
     pub encryption: *const rlibzfs_new_encryption,
+}
+
+/// Refuses a property that is both to be set and to be left out.
+fn refuse_both(props: &[(&str, NewValue)], exclude: &[&str]) -> Result<(), Fail> {
+    match exclude.iter().find(|name| props.iter().any(|(set, _)| set == *name)) {
+        Some(name) => Err(Fail::argument(format!("has {name}, which is in props too")).at("exclude")),
+        None => Ok(()),
+    }
 }
 
 unsafe fn receiving<'a>(args: rlibzfs_receive_args, key: Option<&'a NewKey<'_>>) -> Result<ReceiveArgs<'a>, Fail> {
@@ -387,10 +397,11 @@ unsafe fn receiving<'a>(args: rlibzfs_receive_args, key: Option<&'a NewKey<'_>>)
         args.mount = !no_mount;
         args.origin = arg!(origin);
         args.encryption = key.map(NewKey::encryption);
-        for (name, value) in arg!(props, num_props) {
+        let (props, exclude) = (arg!(props, num_props), arg!(exclude, num_exclude));
+        refuse_both(&props, &exclude)?;
+        for (name, value) in props {
             args.set(name, value)?;
         }
-        let exclude: Vec<&str> = arg!(exclude, num_exclude);
         for name in exclude {
             args.exclude(name)?;
         }
@@ -484,7 +495,7 @@ pub struct rlibzfs_local_replicate_args {
     pub props: *const rlibzfs_new_prop,
     /// How many there are.
     pub num_props: usize,
-    /// The names of properties of the stream that are not received.
+    /// The names of properties of the stream that are not received, none of which can be among `props`.
     pub exclude: *const *const c_char,
     /// How many there are.
     pub num_exclude: usize,
@@ -541,10 +552,11 @@ unsafe fn replicating<'a>(
         if pipe_size != 0 {
             args.pipe_size = Some(pipe_size);
         }
-        for (name, value) in arg!(props, num_props) {
+        let (props, exclude) = (arg!(props, num_props), arg!(exclude, num_exclude));
+        refuse_both(&props, &exclude)?;
+        for (name, value) in props {
             args.set(name, value)?;
         }
-        let exclude: Vec<&str> = arg!(exclude, num_exclude);
         for name in exclude {
             args.exclude(name)?;
         }

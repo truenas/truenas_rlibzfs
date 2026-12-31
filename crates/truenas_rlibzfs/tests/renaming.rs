@@ -75,7 +75,7 @@ const ENAMETOOLONG: i32 = 36;
 
 fn rename<'a>(from: &'a str, to: &'a str) -> RenameResourceArgs<'a> {
     RenameResourceArgs {
-        from,
+        resource: from,
         to,
         ..RenameResourceArgs::default()
     }

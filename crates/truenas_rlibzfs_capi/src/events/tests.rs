@@ -12,7 +12,7 @@ use super::*;
 use crate::testing::{errno, kernel, last, slice, text};
 
 #[test]
-fn an_event_has_its_time_its_class_and_every_pair() {
+fn an_event_has_its_time_its_class_every_pair_and_what_it_is_about() {
     let list = list_of(&[
         ("eid", 9u64.into()),
         ("class", string("sysevent.fs.zfs.pool_import")),
@@ -23,6 +23,15 @@ fn an_event_has_its_time_its_class_and_every_pair() {
         class: "sysevent.fs.zfs.pool_import".into(),
         time: (1700000000, 5),
         dropped: 3,
+        pool: Some("tank".into()),
+        pool_guid: Some(4),
+        vdev_guid: Some(6),
+        vdev_path: Some("/dev/sda1".into()),
+        vdev_state: Some(VdevState::Faulted),
+        history: Some(HistoryRecord {
+            txg: Some(7),
+            ..HistoryRecord::default()
+        }),
         list: list.clone(),
     };
     let arena = &mut Arena::default();
@@ -30,6 +39,14 @@ fn an_event_has_its_time_its_class_and_every_pair() {
     assert_eq!((given.eid, given.dropped), (9, 3));
     assert_eq!((given.time_sec, given.time_nsec), (1700000000, 5));
     assert_eq!(text(given.event_class), Some("sysevent.fs.zfs.pool_import"));
+    assert_eq!(
+        (text(given.pool), text(given.vdev_path)),
+        (Some("tank"), Some("/dev/sda1"))
+    );
+    assert_eq!((given.pool_guid, given.vdev_guid), (4, 6));
+    let state = unsafe { given.vdev_state.assume_init() };
+    assert_eq!(state, rlibzfs_vdev_state::RLIBZFS_VDEV_STATE_FAULTED);
+    assert_eq!(unsafe { &*given.history }.txg, 7);
     let bytes = slice(given.list.bytes.cast(), given.list.size);
     assert_eq!(NvList::unpack(bytes).unwrap(), list);
 }

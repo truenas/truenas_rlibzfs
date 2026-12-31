@@ -200,7 +200,7 @@ test_clones(struct rlibzfs *zfs)
 	const char *const later[] = { TOP "/clone@later" };
 	struct rlibzfs_create_snapshots_args create = { .snapshots = { .names = later, .num_names = 1 } };
 	struct rlibzfs_rollback_resource_args rollback = { .snapshot = TOP "/clone@two" };
-	struct rlibzfs_rename_resource_args rename = { .from = TOP "/clone", .to = TOP "/deep/clone" };
+	struct rlibzfs_rename_resource_args rename = { .resource = TOP "/clone", .to = TOP "/deep/clone" };
 
 	WORKS(rlibzfs_clone_snapshot(zfs, &clone) == 0);
 	prop_is(TOP "/clone", "origin", TOP "/a@two -");

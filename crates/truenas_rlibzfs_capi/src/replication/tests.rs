@@ -57,6 +57,32 @@ fn a_receive_has_the_options_properties_and_key_that_c_gives() {
     }
 }
 
+#[test]
+fn a_property_that_is_both_set_and_left_out_is_refused() {
+    let exclude = [c"mountpoint".as_ptr(), c"compression".as_ptr()];
+    let receive = rlibzfs_receive_args {
+        target: c"tank/b".as_ptr(),
+        props: &COMPRESSION,
+        num_props: 1,
+        exclude: exclude.as_ptr(),
+        num_exclude: 2,
+        ..zeroed()
+    };
+    let stream = stream();
+    let replicate = rlibzfs_local_replicate_args {
+        stream: &stream,
+        target: receive.target,
+        props: receive.props,
+        num_props: 1,
+        exclude: receive.exclude,
+        num_exclude: 2,
+        ..zeroed()
+    };
+    let why = "exclude has compression, which is in props too";
+    assert_eq!(refusal(unsafe { receiving(receive, None) }), why);
+    assert_eq!(refusal(unsafe { replicating(replicate, None) }), why);
+}
+
 fn stream() -> rlibzfs_send_stream {
     rlibzfs_send_stream {
         snapshot: c"tank/a@1".as_ptr(),

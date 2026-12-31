@@ -164,14 +164,14 @@ struct rlibzfs_inherit_resource_property_args {
 // What `rlibzfs_rename_resource()` renames.
 struct rlibzfs_rename_resource_args {
     // The filesystem or volume. It has to be given.
-    const char *from;
+    const char *resource;
     // Its new full name, in the same pool. It has to be given.
     const char *to;
     // Creates the missing ancestors of the new name, as filesystems.
     bool parents;
     // Leaves each mount where it is.
     bool no_unmount;
-    // Unmounts what is busy too.
+    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     bool force_unmount;
 };
 
@@ -186,7 +186,7 @@ struct rlibzfs_destroy_resource_args {
     bool clones;
     // Releases the holds of the snapshots first.
     bool release_holds;
-    // Unmounts what is busy too.
+    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     bool force_unmount;
     // Marks a snapshot that has holds or clones left, so that it is destroyed once the last of them goes, rather than
     // failing for it. What it is a snapshot of stays until then.
@@ -236,7 +236,7 @@ struct rlibzfs_unmount_resource_args {
     const char *mount_point;
     // Unmounts the filesystems beneath it too, but for those with `mountpoint=legacy`.
     bool recursive;
-    // Unmounts what is busy too.
+    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
     bool force;
     // Detaches what is busy, which is then unmounted once it no longer is.
     bool lazy;
@@ -381,9 +381,7 @@ struct rlibzfs_user_space_args {
 
 // The figure of one user, group or project.
 struct rlibzfs_user_space {
-    // The SMB domain of a SID, which is empty for a POSIX ID.
-    const char *domain;
-    // The ID of the user, group or project, or the RID within the domain.
+    // The ID of the user, group or project.
     uint32_t xid;
     // The bytes or objects.
     uint64_t value;

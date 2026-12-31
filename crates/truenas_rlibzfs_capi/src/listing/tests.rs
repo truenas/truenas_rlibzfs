@@ -9,11 +9,7 @@ use crate::error::rlibzfs_code;
 use crate::testing::{errno, kernel, last};
 
 fn space(xid: u32) -> UserSpace {
-    UserSpace {
-        domain: String::new(),
-        xid,
-        value: 1,
-    }
+    UserSpace { xid, value: 1 }
 }
 
 #[test]

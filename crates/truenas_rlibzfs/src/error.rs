@@ -100,7 +100,8 @@ pub enum Error {
         /// Why.
         reason: ResourceRefusal,
     },
-    /// A call refuses a pool, or the vdevs given for it, and nothing was sent to the kernel.
+    /// A pool or the vdevs given for it are refused, and nothing was changed. The kernel refused only a scan, whose
+    /// reason [`Zfs::scan_pool`](crate::Zfs::scan_pool) then looked for, and nothing was sent to it for the others.
     PoolRefused {
         /// The pool.
         pool: String,
@@ -171,10 +172,10 @@ impl Error {
     /// [`ResourceRefusal::OtherPool`] and [`ResourceRefusal::SameResource`], `ESRCH` for
     /// [`ResourceRefusal::NoSuchHold`], `EEXIST` for [`KeyRefusal::KeyLoaded`], `EBUSY` for [`Error::BeingReceived`],
     /// `ENODEV` for [`DeviceRefusal::NotFound`], `ENOTSUP` for [`PoolRefusal::NoTrimSupport`], `ESRCH` for
-    /// [`PoolRefusal::NotTrimming`], [`ReplicationError::errno`] for [`Error::Replication`], and
-    /// [`ImportError::errno`] for [`Error::Import`]. It is the error of the system call that failed for
-    /// [`Error::Mount`], [`Error::Unmount`], [`Error::PoolSearch`] and [`Error::Label`], its source's for
-    /// [`Error::NotMounted`], and that of the first of [`Error::root_causes`] for [`Error::NotDestroyed`]. It is
+    /// [`PoolRefusal::NotTrimming`], the kernel's for each [`PoolRefusal`] of a scan, [`ReplicationError::errno`] for
+    /// [`Error::Replication`], and [`ImportError::errno`] for [`Error::Import`]. It is the error of the system call
+    /// that failed for [`Error::Mount`], [`Error::Unmount`], [`Error::PoolSearch`] and [`Error::Label`], its source's
+    /// for [`Error::NotMounted`], and that of the first of [`Error::root_causes`] for [`Error::NotDestroyed`]. It is
     /// `None` for [`Error::HistoryNotLogged`], since the call it reports did what it was asked.
     pub fn errno(&self) -> Option<Errno> {
         match self {

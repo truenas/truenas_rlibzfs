@@ -433,7 +433,7 @@ struct rlibzfs_vdev_label {
     size_t copies;
     // The pool's version on disk, 5000 once it has feature flags.
     uint64_t version;
-    // The pool's name.
+    // The pool's name, or NULL.
     const char *pool;
     // The pool's GUID.
     uint64_t pool_guid;
@@ -441,23 +441,23 @@ struct rlibzfs_vdev_label {
     uint64_t txg;
     // The id of the host that had the pool imported.
     uint64_t hostid;
-    // The name of that host.
+    // The name of that host, or NULL.
     const char *hostname;
-    // The pool's `comment` property.
+    // The pool's `comment` property, or NULL.
     const char *comment;
-    // The pool's `compatibility` property.
+    // The pool's `compatibility` property, or NULL.
     const char *compatibility;
     // The GUID of the top-level vdev that the device is part of.
     uint64_t top_guid;
     // How many top-level vdevs the pool has, with the holes that removed ones left.
     uint64_t vdev_children;
-    // The top-level vdev that the device is part of.
+    // The top-level vdev that the device is part of, or NULL.
     const struct rlibzfs_vdev *vdev_tree;
-    // The path of a hot spare or cache device. That of any other is in `vdev_tree`.
+    // The path of a hot spare or cache device, or NULL. That of any other is in `vdev_tree`.
     const char *path;
-    // The device id of a hot spare or cache device.
+    // The device id of a hot spare or cache device, or NULL.
     const char *devid;
-    // The physical path of a hot spare or cache device.
+    // The physical path of a hot spare or cache device, or NULL.
     const char *phys_path;
     // The ashift of a cache device.
     uint64_t ashift;
@@ -497,8 +497,8 @@ struct rlibzfs_vdev_label *rlibzfs_read_vdev_label(int device);
 
 // Clears the labels of a device or file, which is open for reading and writing, as `zpool labelclear -f` does, so that
 // no pool is found on it. `num_cleared` gets how many of its four labels it cleared. It leaves anything that is no
-// label of ZFS as it is, but does not check whether a pool uses the device. Opening a block device with `O_EXCL` fails
-// for one of an imported pool.
+// label of ZFS as it is, but does not check whether a pool uses the device. Open a block device with `O_EXCL`, which
+// fails for one of an imported pool, and with `O_DIRECT`, since ZFS writes to it past the page cache.
 int rlibzfs_clear_vdev_label(int device,
                              size_t *num_cleared);
 

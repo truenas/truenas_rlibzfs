@@ -109,7 +109,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-i", "@s1", &s2],
             SendStream {
                 snapshot: &s2,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 ..base
             },
         ),
@@ -117,7 +117,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-i", &s1, &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some(&s1),
+                from_name: Some(&s1),
                 ..base
             },
         ),
@@ -125,7 +125,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-I", "@s1", &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 ..base
             },
@@ -142,7 +142,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-p", "-i", "@s1", &s2],
             SendStream {
                 snapshot: &s2,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 properties: true,
                 ..base
             },
@@ -151,7 +151,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-p", "-I", "@s1", &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 properties: true,
                 ..base
@@ -177,7 +177,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-R", "-i", "@s1", &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 replicate: true,
                 ..base
             },
@@ -186,7 +186,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-R", "-I", "@s1", &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 replicate: true,
                 ..base
@@ -206,7 +206,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-R", "-L", "-c", "-e", "-i", "@s2", &s3],
             SendStream {
                 snapshot: &s3,
-                from: Some("@s2"),
+                from_name: Some("@s2"),
                 replicate: true,
                 large_blocks: true,
                 compressed: true,
@@ -218,7 +218,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-i", &child_s1, &clone_s3],
             SendStream {
                 snapshot: &clone_s3,
-                from: Some(&child_s1),
+                from_name: Some(&child_s1),
                 ..base
             },
         ),
@@ -226,7 +226,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-I", &child_s1, &clone_s3],
             SendStream {
                 snapshot: &clone_s3,
-                from: Some(&child_s1),
+                from_name: Some(&child_s1),
                 intermediates: true,
                 ..base
             },
@@ -243,7 +243,7 @@ fn each_stream_sent_here_is_byte_for_byte_the_one_zfs_send_writes_with_the_same_
             vec!["-i", "@s1", &vol_s2],
             SendStream {
                 snapshot: &vol_s2,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 ..base
             },
         ),
@@ -291,7 +291,7 @@ fn an_encrypted_tree_is_sent_raw_as_zfs_send_w_sends_it_and_not_at_all_with_its_
             vec!["-w", "-i", "@s1", &s2],
             SendStream {
                 snapshot: &s2,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 ..raw
             },
         ),
@@ -307,7 +307,7 @@ fn an_encrypted_tree_is_sent_raw_as_zfs_send_w_sends_it_and_not_at_all_with_its_
             vec!["-w", "-R", "-I", "@s1", &s2],
             SendStream {
                 snapshot: &s2,
-                from: Some("@s1"),
+                from_name: Some("@s1"),
                 intermediates: true,
                 replicate: true,
                 ..raw
@@ -360,7 +360,7 @@ fn progress_names_each_snapshot_as_it_is_sent_with_its_bytes_so_far_and_the_esti
     create_snapshot_tree(&live, fs, "s3", &[]);
     let stream = SendStream {
         snapshot: &format!("{fs}@s3"),
-        from: Some("@s1"),
+        from_name: Some("@s1"),
         intermediates: true,
         ..SendStream::default()
     };
@@ -393,7 +393,7 @@ fn progress_names_each_snapshot_as_it_is_sent_with_its_bytes_so_far_and_the_esti
     assert!(progress.status(&live.zfs).unwrap().is_none());
     let named: Vec<(String, Option<String>, usize, usize)> = seen
         .iter()
-        .map(|s| (s.snapshot.clone(), s.from.clone(), s.index, s.count))
+        .map(|s| (s.snapshot.clone(), s.from_name.clone(), s.stream_index, s.stream_count))
         .collect();
     let mut kinds = named.clone();
     kinds.dedup();
@@ -406,7 +406,7 @@ fn progress_names_each_snapshot_as_it_is_sent_with_its_bytes_so_far_and_the_esti
         "{seen:?}"
     );
     for pair in seen.windows(2) {
-        if pair[0].index == pair[1].index {
+        if pair[0].stream_index == pair[1].stream_index {
             assert!(
                 pair[0].bytes <= pair[1].bytes && pair[0].blocks <= pair[1].blocks,
                 "{pair:?}"
@@ -688,7 +688,7 @@ fn a_send_of_a_snapshot_that_is_gone_names_the_one_zfs_send_cannot_open() {
             &["-i", "@nope", &second],
             SendStream {
                 snapshot: &second,
-                from: Some("@nope"),
+                from_name: Some("@nope"),
                 ..SendStream::default()
             },
             no_source,
@@ -697,7 +697,7 @@ fn a_send_of_a_snapshot_that_is_gone_names_the_one_zfs_send_cannot_open() {
             &["-R", "-I", "@nope", &second],
             SendStream {
                 snapshot: &second,
-                from: Some("@nope"),
+                from_name: Some("@nope"),
                 intermediates: true,
                 replicate: true,
                 ..SendStream::default()

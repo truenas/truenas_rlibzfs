@@ -236,7 +236,8 @@ pub unsafe extern "C" fn rlibzfs_import_pool(zfs: *const rlibzfs, args: *const r
 pub struct rlibzfs_export_pool_args {
     /// The pool. It has to be given.
     pub name: *const c_char,
-    /// Unmounts what is busy too, and exports a pool that uses a hot spare it shares with another pool.
+    /// Exports a pool that uses a hot spare it shares with another pool, and unmounts with `MNT_FORCE`. ZFS on Linux
+    /// ignores that, so what is busy stays mounted.
     pub force: MaybeUninit<bool>,
 }
 

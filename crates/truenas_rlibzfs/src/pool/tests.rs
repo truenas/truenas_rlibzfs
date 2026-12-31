@@ -38,6 +38,20 @@ fn a_pool_that_is_gone_by_its_turn_is_skipped_and_other_errors_are_not() {
 }
 
 #[test]
+fn the_pool_that_the_kernel_makes_to_try_an_import_is_no_imported_pool() {
+    let zfs = Zfs::fake(|ioc, cmd, _, dst| {
+        assert_eq!(ioc, Ioc::PoolConfigs);
+        cmd.zc_cookie = 1;
+        let configs = [("tank", 1u64), ("$import-ffff8881-data", 2)].map(|(name, guid)| {
+            let config = list_of(&[("pool_guid", guid.into())]);
+            (name, config.into())
+        });
+        put_nvlist(cmd, dst, &list_of(&configs))
+    });
+    assert_eq!(zfs.pool_names().unwrap(), ["tank"]);
+}
+
+#[test]
 fn a_pool_is_found_by_its_root_dataset_and_the_list_of_all_pools_is_read_only_when_that_fails() {
     static LISTED: AtomicUsize = AtomicUsize::new(0);
     let zfs = Zfs::fake(|ioc, cmd, _, dst| match (ioc, name(cmd).as_str()) {

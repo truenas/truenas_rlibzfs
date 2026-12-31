@@ -272,6 +272,23 @@ pub enum PoolRefusal {
     /// The trims of a whole pool are suspended or canceled, and none of its devices has one. [`Error::errno`] returns
     /// `ESRCH`, as the kernel does for each of them.
     NotTrimming,
+    /// A scan is refused because a scrub runs. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    Scrubbing,
+    /// A scan is refused because a scrub is paused. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    ScrubPaused,
+    /// A scan is refused because an error scrub runs. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    ErrorScrubbing,
+    /// A scan is refused because an error scrub is paused. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    ErrorScrubPaused,
+    /// A scan is refused because a resilver runs. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    Resilvering,
+    /// A scan is refused because a sequential rebuild runs. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    Rebuilding,
+    /// No scrub is there to stop. [`Error::errno`] returns `ENOENT`, as the kernel does.
+    NotScrubbing,
+    /// A scan needs the feature, which the pool does not have enabled. [`Error::errno`] returns `ENOTSUP`, as the
+    /// kernel does.
+    NeedsFeature(&'static str),
     /// A vdev is refused.
     Vdev {
         /// Which of the pool's vdevs it is.
@@ -288,6 +305,14 @@ impl PoolRefusal {
         match self {
             Self::NoTrimSupport => Some(Errno::ENOTSUP),
             Self::NotTrimming => Some(Errno::ESRCH),
+            Self::Scrubbing
+            | Self::ScrubPaused
+            | Self::ErrorScrubbing
+            | Self::ErrorScrubPaused
+            | Self::Resilvering
+            | Self::Rebuilding => Some(Errno::EBUSY),
+            Self::NotScrubbing => Some(Errno::ENOENT),
+            Self::NeedsFeature(_) => Some(Errno::ENOTSUP),
             _ => None,
         }
     }
@@ -303,6 +328,14 @@ impl fmt::Display for PoolRefusal {
             Self::LegacyCompatibility => f.write_str("has compatibility=legacy, so it is not upgraded"),
             Self::NoTrimSupport => f.write_str("has no device that supports trimming"),
             Self::NotTrimming => f.write_str("has no trim to stop"),
+            Self::Scrubbing => f.write_str("has a scrub running"),
+            Self::ScrubPaused => f.write_str("has a paused scrub"),
+            Self::ErrorScrubbing => f.write_str("has an error scrub running"),
+            Self::ErrorScrubPaused => f.write_str("has a paused error scrub"),
+            Self::Resilvering => f.write_str("has a resilver running"),
+            Self::Rebuilding => f.write_str("has a rebuild running"),
+            Self::NotScrubbing => f.write_str("has no scrub to stop"),
+            Self::NeedsFeature(feature) => write!(f, "does not have the {feature} feature enabled"),
             Self::Vdev { class, index, reason } => write!(f, "has a {class} vdev {index} that {reason}"),
         }
     }

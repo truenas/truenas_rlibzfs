@@ -18,6 +18,8 @@ The workspace has four crates under `crates/`.
 - `truenas_rlibzfs_capi` is `truenas_rlibzfs` for C programs: the shared
   library `libtruenas_rlibzfs` and its header, `truenas_rlibzfs.h`.
 
+`python/` has a Python library that calls the C library.
+
 `truenas_rlibzfs` reads:
 
 - pools, with their configuration, vdev tree, statistics, properties and the
@@ -208,10 +210,28 @@ its SONAME, `libtruenas_rlibzfs.so.1`.
 dpkg-buildpackage -us -uc -b
 ```
 
-builds the packages `libtruenas-rlibzfs1`, with the library, and
-`libtruenas-rlibzfs-dev`, with the headers and a file for `pkg-config`. It
-downloads the Rust toolchain that `Cargo.toml` names. The release
-`master-nightly` has the packages of the newest commit on `master`.
+builds the packages `libtruenas-rlibzfs1`, with the library,
+`libtruenas-rlibzfs-dev`, with the headers and a file for `pkg-config`, and
+`python3-truenas-rlibzfs`, with the Python library. It downloads the Rust
+toolchain that `Cargo.toml` names. The release `master-nightly` has the packages
+of the newest commit on `master`.
+
+## The Python library
+
+The Python module `truenas_rlibzfs` calls the C library through ctypes. Its
+class `Zfs` has the calls that most programs need, and its module `abi` has the
+whole C library. Both have type hints and docstrings.
+
+```python
+from truenas_rlibzfs import Zfs
+
+zfs = Zfs()
+zfs.create_resource(name="tank/data", props={"compression": "zstd"}, mount=True)
+for resource in zfs.walk_resources(root="tank", props=["used"]):
+    print(resource.name, resource.props["used"].number)
+```
+
+[`python/README.md`](python/README.md) says more.
 
 ## Examples
 
@@ -230,7 +250,8 @@ cargo run --example zevents -- [-f] [-v]                # zpool events
 
 `AGENTS.md` lists the full gate. GitHub runs all of the tests below for each
 pull request, each push to `master` and once a week, against the ZFS of each
-TrueNAS train.
+TrueNAS train, but for the live tests of the Python library, which run against
+that of master.
 
 The nvlist differential tests compare the codec with libnvpair itself, built
 from the ZFS source tree that `ZFS_SRC` names. A clone of a train's branch of
@@ -286,6 +307,12 @@ function of it, `target/ctest/ctest`. The program checks what needs no kernel,
 and with `live`, as root, also calls the module, on pools of its own. The
 committed headers are compared with those that cbindgen 0.29.4 makes, where that
 is installed. `TRUENAS_RLIBZFS_REQUIRE_CBINDGEN=1` makes the skip a failure.
+
+The Python tests in `python/tests/` need pytest and load the library from
+`target/ctest` too. Those in `python/tests/live/` are live tests, which
+`tools/vm/vm.sh pytest` runs in the VM. They make pools on files, and compare
+what `Zfs` reads from the pools of `tools/fixture.sh` with the output of `zfs`
+and `zpool`.
 
 The inflate of resume tokens is compared with the system's zlib through
 `tools/zoracle/build.sh`, named by `TRUENAS_RLIBZFS_ZORACLE`, and

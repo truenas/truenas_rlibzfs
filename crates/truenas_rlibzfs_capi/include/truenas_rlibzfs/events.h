@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "base.h"
+#include "vdev.h"
 
 // For `rlibzfs_events_seek()`: before the oldest event that the kernel keeps.
 #define RLIBZFS_EVENTS_START 0
@@ -23,33 +24,6 @@ struct rlibzfs_events;
 
 // A listing of a pool's history.
 struct rlibzfs_history;
-
-// An event that the kernel posted: a fault report, whose class starts with `ereport.`, or a notice that something
-// changed, whose class starts with `sysevent.` or `resource.`.
-struct rlibzfs_event {
-    // The event's number, which counts up from 1 since the module was loaded.
-    uint64_t eid;
-    // The class, such as `sysevent.fs.zfs.history_event` or `ereport.fs.zfs.checksum`.
-    const char *event_class;
-    // When the kernel posted it, in seconds since the epoch.
-    int64_t time_sec;
-    // The nanoseconds that come on top of `time_sec`.
-    int64_t time_nsec;
-    // How many events the listing missed just before this one, because the kernel dropped or did not post them.
-    uint64_t dropped;
-    // Every pair of the event.
-    struct rlibzfs_nvlist list;
-};
-
-// What `rlibzfs_pool_history()` lists.
-struct rlibzfs_pool_history_args {
-    // The pool. It has to be given.
-    const char *pool;
-    // Where to start: 0, or what `rlibzfs_history_offset()` returned.
-    uint64_t offset;
-    // Lists the internal records too.
-    bool include_internal;
-};
 
 // A record of a pool's history: a command of the ZFS tools, or an internal record, which is a change that the kernel
 // made or a logged ioctl.
@@ -90,6 +64,45 @@ struct rlibzfs_history_record {
     uint64_t elapsed_ns;
     // The pairs that have no field here, if there are any.
     struct rlibzfs_nvlist other;
+};
+
+// An event that the kernel posted: a fault report, whose class starts with `ereport.`, or a notice that something
+// changed, whose class starts with `sysevent.` or `resource.`.
+struct rlibzfs_event {
+    // The event's number, which counts up from 1 since the module was loaded.
+    uint64_t eid;
+    // The class, such as `sysevent.fs.zfs.history_event` or `ereport.fs.zfs.checksum`.
+    const char *event_class;
+    // When the kernel posted it, in seconds since the epoch.
+    int64_t time_sec;
+    // The nanoseconds that come on top of `time_sec`.
+    int64_t time_nsec;
+    // How many events the listing missed just before this one, because the kernel dropped or did not post them.
+    uint64_t dropped;
+    // The pool that it is about, or NULL.
+    const char *pool;
+    // The pool's GUID.
+    uint64_t pool_guid;
+    // The GUID of the vdev that it is about.
+    uint64_t vdev_guid;
+    // The path of that vdev, or NULL.
+    const char *vdev_path;
+    // The state that the vdev was in, or 0 for an event that does not say.
+    enum rlibzfs_vdev_state vdev_state;
+    // The internal record of the pool's history that a `sysevent.fs.zfs.history_event` is about, and otherwise NULL.
+    const struct rlibzfs_history_record *history;
+    // Every pair of the event.
+    struct rlibzfs_nvlist list;
+};
+
+// What `rlibzfs_pool_history()` lists.
+struct rlibzfs_pool_history_args {
+    // The pool. It has to be given.
+    const char *pool;
+    // Where to start: 0, or what `rlibzfs_history_offset()` returned.
+    uint64_t offset;
+    // Lists the internal records too.
+    bool include_internal;
 };
 
 // An object of which a pool could not read a block.
