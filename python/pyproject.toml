@@ -9,6 +9,7 @@ strict = true
 python_version = "3.12"
 
 [tool.pytest.ini_options]
+addopts = "-v"
 # The live tests make their pools on files in a temporary directory.
 tmp_path_retention_policy = "failed"
 
