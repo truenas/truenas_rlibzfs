@@ -5,7 +5,8 @@ use truenas_nvpair::NvList;
 use truenas_zfs_ioctl::Ioc;
 
 use super::*;
-use crate::snapshot::model::{Model, kernel, names, state};
+use crate::resource::mounts::fake;
+use crate::snapshot::model::{Model, kernel, mounts_in_the_way, names, state};
 use crate::snapshot::select::SnapshotTree;
 
 fn tree() -> Model {
@@ -124,7 +125,7 @@ fn cloned(tags: &[&str]) -> Model {
 
 #[test]
 fn the_clones_of_snapshots_go_first_in_one_program_and_the_snapshots_after_them_or_not_at_all_when_one_is_left() {
-    let _mounts = crate::resource::mounts::fake::install();
+    let _mounts = fake::install();
     let args = DestroySnapshotsArgs {
         snapshots: Snapshots::Named(&["tank/a@s"]),
         clones: true,
@@ -153,7 +154,7 @@ fn the_clones_of_snapshots_go_first_in_one_program_and_the_snapshots_after_them_
 
 #[test]
 fn snapshots_destroyed_independently_go_when_they_can_and_the_rest_come_back_with_their_holds_and_no_line() {
-    let _mounts = crate::resource::mounts::fake::install();
+    let _mounts = fake::install();
     let mut model = tree();
     model.snapshot_with("tank/a@s", &[], &["keep"]);
     let (zfs, model) = kernel(model);
@@ -197,7 +198,7 @@ fn snapshots_destroyed_independently_go_when_they_can_and_the_rest_come_back_wit
 
 #[test]
 fn snapshots_destroyed_independently_follow_their_clones_in_the_same_program() {
-    let _mounts = crate::resource::mounts::fake::install();
+    let _mounts = fake::install();
     let (zfs, model) = kernel(cloned(&["keep"]));
     let e = zfs
         .destroy_snapshots(&DestroySnapshotsArgs {
@@ -224,4 +225,70 @@ fn snapshots_destroyed_independently_follow_their_clones_in_the_same_program() {
         (Errno::EEXIST, &["tank/c".to_owned()][..])
     );
     assert!(!state.resources.contains_key("tank/a@t"));
+}
+
+#[test]
+fn a_mount_of_a_clone_or_of_a_snapshot_elsewhere_leaves_every_clone_and_snapshot_unless_the_mounts_go_too() {
+    let mounts = fake::install();
+    for (name, point) in [
+        ("tank/a", "/mnt/a"),
+        ("tank/a@s", "/elsewhere"),
+        ("tank/c@x", "/mnt/c/.zfs/snapshot/x"),
+        ("tank/d", "/mnt/d"),
+    ] {
+        mounts.get().mount_at(name, point);
+    }
+    let (zfs, model) = kernel(cloned(&[]));
+    let mut args = DestroySnapshotsArgs {
+        snapshots: Snapshots::Named(&["tank/a@s"]),
+        clones: true,
+        ..DestroySnapshotsArgs::default()
+    };
+    assert_eq!(
+        mounts_in_the_way(zfs.destroy_snapshots(&args)),
+        ["/mnt/d", "/elsewhere"]
+    );
+    args.independently = true;
+    assert_eq!(mounts_in_the_way(zfs.destroy_snapshots(&args)), ["/mnt/d"]);
+    assert!(state(&model).changes().is_empty());
+    assert_eq!(mounts.get().points().len(), 4);
+    args.independently = false;
+    args.unmount = true;
+    zfs.destroy_snapshots(&args).unwrap();
+    assert_eq!(mounts.get().points(), ["/mnt/a"]);
+    assert_eq!(
+        state(&model).resources.keys().collect::<Vec<_>>(),
+        ["tank", "tank/a", "tank/a@t"]
+    );
+}
+
+#[test]
+fn a_snapshot_mounted_in_zfs_snapshot_goes_but_one_mounted_elsewhere_is_left_unless_its_mount_goes_too() {
+    for independently in [false, true] {
+        let mounts = fake::install();
+        for (name, point) in [
+            ("tank/a", "/mnt/a"),
+            ("tank/a@s", "/mnt/a/.zfs/snapshot/s"),
+            ("tank/a@t", "/elsewhere"),
+        ] {
+            mounts.get().mount_at(name, point);
+        }
+        let (zfs, model) = kernel(tree());
+        let destroy = |snapshot, unmount| {
+            zfs.destroy_snapshots(&DestroySnapshotsArgs {
+                snapshots: Snapshots::Named(&[snapshot]),
+                unmount,
+                independently,
+                ..DestroySnapshotsArgs::default()
+            })
+        };
+        destroy("tank/a@s", false).unwrap();
+        let e = destroy("tank/a@t", false).unwrap_err();
+        assert_eq!(e.errno(), Some(Errno::EBUSY), "{e:?}");
+        assert_eq!(mounts.get().points(), ["/mnt/a", "/elsewhere"]);
+        assert!(state(&model).resources.contains_key("tank/a@t"));
+        destroy("tank/a@t", true).unwrap();
+        assert_eq!(mounts.get().points(), ["/mnt/a"]);
+        assert!(!state(&model).resources.contains_key("tank/a@t"));
+    }
 }

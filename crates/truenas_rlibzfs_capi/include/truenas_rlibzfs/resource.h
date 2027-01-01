@@ -171,8 +171,6 @@ struct rlibzfs_rename_resource_args {
     bool parents;
     // Leaves each mount where it is.
     bool no_unmount;
-    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    bool force_unmount;
 };
 
 // What `rlibzfs_destroy_resource()` destroys.
@@ -186,8 +184,9 @@ struct rlibzfs_destroy_resource_args {
     bool clones;
     // Releases the holds of the snapshots first.
     bool release_holds;
-    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    bool force_unmount;
+    // Unmounts everything that it destroys first, wherever it is mounted. Without it anything mounted fails the whole
+    // call with `RLIBZFS_E_RESOURCE_MOUNTED`.
+    bool unmount;
     // Marks a snapshot that has holds or clones left, so that it is destroyed once the last of them goes, rather than
     // failing for it. What it is a snapshot of stays until then.
     bool defer;

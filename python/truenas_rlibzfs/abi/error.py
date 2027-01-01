@@ -187,6 +187,8 @@ class Code(IntEnum):
     """A destroy left the resources in `failures`."""
     RESOURCE_PROMOTE_CONFLICT = 616
     """A snapshot of the clone to promote has the name of one of its origin's. `failures` names it."""
+    RESOURCE_MOUNTED = 617
+    """What the call would destroy is mounted at the mount points in `failures`, and the call does not unmount it."""
     MOUNT_CANMOUNT_OFF = 700
     """The filesystem has `canmount=off`, and the mount is not forced."""
     MOUNT_REDACTED = 701
@@ -199,8 +201,6 @@ class Code(IntEnum):
     """The directory to mount on is not empty, and `overlay` is off."""
     MOUNT_NOT_MOUNTED_AT = 705
     """The resource is not mounted at the mount point."""
-    MOUNT_FORCED_BUT_LEFT_MOUNTED = 706
-    """The unmount is to be forced although the mounts are to be left as they are."""
     MOUNT_FAILED = 707
     """A filesystem or snapshot could not be mounted."""
     MOUNT_UNMOUNT_FAILED = 708
@@ -247,6 +247,8 @@ class Code(IntEnum):
     """The pool has no scrub to stop."""
     POOL_NEEDS_FEATURE = 817
     """The pool does not have the feature enabled that the one of `failures` names."""
+    POOL_MOUNTED = 818
+    """Resources of the pool are mounted at the mount points in `failures`, and the call does not unmount them."""
     DEVICE_NOT_FOUND = 900
     """No vdev of the pool has the name."""
     DEVICE_HOT_SPARE = 901
@@ -411,7 +413,7 @@ class rlibzfs_failure(Structure):
     """What failed, or stands in the way of the call."""
 
     name: bytes
-    """The name of the resource, property, feature, device or host."""
+    """The name of the resource, property, feature, device or host, or the mount point."""
     errnum: int
     """Why it failed, or 0 when the error's code says so."""
     kind: int  # Type

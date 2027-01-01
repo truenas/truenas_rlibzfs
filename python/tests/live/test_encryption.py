@@ -72,7 +72,7 @@ def test_passphrase(zfs: Zfs, fs: str) -> None:
 def test_encrypted_pool(zfs: Zfs, pools: Pools) -> None:
     name = pools.create(encryption=raw(KEY), mount=True)
     assert info(zfs, name).is_root
-    zfs.export_pool(name=name)
+    zfs.export_pool(name=name, unmount=True)
     zfs.import_pool(pool=name, paths=[str(pools.directory)], props={"altroot": str(pools.root)})
     assert not info(zfs, name).key_loaded
     zfs.load_encryption_key(resource=name, key=KEY)

@@ -21,7 +21,7 @@ class Failure(NamedTuple):
     """What failed, or stands in the way of the call."""
 
     name: str
-    """The name of the resource, property, feature, device or host."""
+    """The name of the resource, property, feature, device or host, or the mount point."""
     errnum: int
     """Why it failed, or 0 when the error's code says so."""
     kind: Type | None

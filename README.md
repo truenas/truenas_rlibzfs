@@ -83,9 +83,9 @@ It changes:
   rolls back to one, destroying the newer ones and their clones as `zfs rollback
   -r` and `-R` do. It promotes clones.
 - trees of filesystems and volumes, which it destroys as `zfs destroy -r` and
-  `-R` do: it unmounts them, releases their holds on request, and destroys
-  them in channel programs, which need root. Each failure comes back with its
-  errno, and a held snapshot with its holds.
+  `-R` do, in channel programs, which need root. It releases their holds on
+  request. Each failure comes back with its errno, and a held snapshot with its
+  holds.
 - mounts, which it makes and removes through the mount API of `truenas_ros`
   with the checks `truenas_pylibzfs` makes, and moves when a filesystem is
   renamed or a set changes its `mountpoint` or `canmount`.
@@ -119,6 +119,10 @@ It changes:
   log devices that are missing or the features that the module lacks. It mounts
   nothing and loads no key.
 - the labels of devices, which it clears as `zpool labelclear -f` does.
+
+A destroy or export fails with `EBUSY` while anything that it would take away is
+mounted, unless the call asks to unmount that first. Only a snapshot in
+`.zfs/snapshot` is unmounted without asking, as the kernel unmounts it.
 
 Each call that changes a pool or resource logs one line to the pool's history
 after `truenas-rlibzfs: `, which `Zfs::open_with` changes or leaves out. The

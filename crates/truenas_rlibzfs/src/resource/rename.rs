@@ -23,9 +23,6 @@ pub struct RenameResourceArgs<'a> {
     pub parents: bool,
     /// Whether each mount is left where it is, and nothing is mounted, as `zfs rename -u` leaves them.
     pub no_unmount: bool,
-    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs rename -f` unmounts them. ZFS on Linux ignores the
-    /// flag, so a busy mount stays.
-    pub force_unmount: bool,
 }
 
 impl Zfs {
@@ -49,12 +46,11 @@ impl Zfs {
     /// # Errors
     ///
     /// [`Error::ResourceRefused`] for a name that is not a filesystem's or volume's, a pool's root, the same name, a
-    /// new name in another pool, beneath itself or taken, a new parent that is missing without
-    /// [`RenameResourceArgs::parents`] or is not a filesystem, and an unmount forced while the mounts are left,
-    /// before anything is changed. [`Error::Unmount`] for a mount that could not be unmounted, with nothing renamed.
-    /// [`Error::Ioctl`] for the reads, a created ancestor and the rename. [`Error::NotMounted`] when it was renamed
-    /// but a filesystem could not be mounted, and [`Error::HistoryNotLogged`] when all of it was done but the line
-    /// could not be logged.
+    /// new name in another pool, beneath itself or taken, and a new parent that is missing without
+    /// [`RenameResourceArgs::parents`] or is not a filesystem, before anything is changed. [`Error::Unmount`] for a
+    /// mount that could not be unmounted, with nothing renamed. [`Error::Ioctl`] for the reads, a created ancestor and
+    /// the rename. [`Error::NotMounted`] when it was renamed but a filesystem could not be mounted, and
+    /// [`Error::HistoryNotLogged`] when all of it was done but the line could not be logged.
     pub fn rename_resource(&self, args: &RenameResourceArgs<'_>) -> Result<(), Error> {
         let (from, to) = (args.resource, args.to);
         let types = ZfsTypes::FILESYSTEM.union(ZfsTypes::VOLUME);
@@ -72,9 +68,6 @@ impl Zfs {
         if to.strip_prefix(from).is_some_and(|rest| rest.starts_with('/')) {
             return Err(resource_refused(to, ResourceRefusal::BeneathItself(from.to_owned())));
         }
-        if args.no_unmount && args.force_unmount {
-            return Err(resource_refused(from, ResourceRefusal::ForcedButLeftMounted));
-        }
         let found = self.device().objset_stats(&ObjsetStatsArgs {
             name: from,
             want: ObjsetMask::empty(),
@@ -88,12 +81,8 @@ impl Zfs {
             _ => None,
         };
         self.create_missing(&missing)?;
-        let mut flags = MntFlags::UMOUNT_NOFOLLOW;
-        if args.force_unmount {
-            flags |= MntFlags::MNT_FORCE;
-        }
         if let Some(list) = &list {
-            self.unmount_changelist(list, flags)?;
+            self.unmount_changelist(list, MntFlags::UMOUNT_NOFOLLOW)?;
         }
         if let Err(e) = self.device().rename(&RenameArgs {
             from,
@@ -107,10 +96,9 @@ impl Zfs {
             return Err(e.into());
         }
         let logged = self.log(|| {
-            let force = if args.force_unmount { "-f " } else { "" };
             let left = if args.no_unmount { "-u " } else { "" };
             let parents = if args.parents { "-p " } else { "" };
-            format!("zfs rename {force}{left}{parents}{from} -> {to}")
+            format!("zfs rename {left}{parents}{from} -> {to}")
         });
         if !args.no_unmount {
             self.mount_created(&missing).map_err(|e| not_mounted(to, e))?;

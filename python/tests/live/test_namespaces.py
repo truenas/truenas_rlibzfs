@@ -110,7 +110,7 @@ def export_pool(name: str) -> None:
 
 
 def destroy_pool(name: str) -> None:
-    Zfs().destroy_pool(name)
+    Zfs().destroy_pool(name=name)
 
 
 def scrub_pool(name: str) -> None:

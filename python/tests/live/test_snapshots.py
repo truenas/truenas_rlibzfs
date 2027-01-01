@@ -252,6 +252,27 @@ def test_rolling_back(zfs: Zfs, fs: str, mounted: Path) -> None:
         zfs.rollback_resource(snapshot=fs)
 
 
+@pytest.mark.parametrize("rollback", [False, True])
+def test_mounted_clone_of_a_snapshot_that_goes(zfs: Zfs, fs: str, mounted: Path, rollback: bool) -> None:
+    going = [f"{fs}@b", f"{fs}/clone"]
+    snapshot(zfs, f"{fs}@a", going[0])
+    zfs.clone_snapshot(snapshot=going[0], target=going[1], mount=True)
+
+    def destroy(unmount: bool) -> None:
+        if rollback:
+            zfs.rollback_resource(snapshot=f"{fs}@a", destroy_clones=True, unmount=unmount)
+        else:
+            zfs.destroy_snapshots(snapshots=going[0], clones=True, unmount=unmount)
+
+    with pytest.raises(ZfsError) as caught:
+        destroy(unmount=False)
+    assert (caught.value.code, caught.value.errno) == (Code.RESOURCE_MOUNTED, errno.EBUSY)
+    assert [failure.name for failure in caught.value.failures] == [str(mounted / "clone")]
+    assert all(zfs.resource_exists(name) for name in going)
+    destroy(unmount=True)
+    assert not any(zfs.resource_exists(name) for name in going)
+
+
 def test_name_that_fits_in_no_snapshot(zfs: Zfs, fs: str) -> None:
     name = unique("s")
     longest = 255 - len(f"{fs}@")

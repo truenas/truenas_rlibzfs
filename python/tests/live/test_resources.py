@@ -232,7 +232,7 @@ def test_listing_that_ends_early(zfs: Zfs, fs: str) -> None:
     assert list(zfs.child_resources(parent=fs)) == []
 
 
-def test_destroy(zfs: Zfs, fs: str) -> None:
+def test_destroy(zfs: Zfs, fs: str, mounted: Path) -> None:
     zfs.create_resource(name=f"{fs}/a/b", parents=True, mount=True)
     zfs.create_snapshots(snapshots=[f"{fs}/a@1", f"{fs}/a/b@1"])
     zfs.hold_snapshots(snapshots=f"{fs}/a/b@1", tag="keep")
@@ -243,10 +243,14 @@ def test_destroy(zfs: Zfs, fs: str) -> None:
     assert {failure.name for failure in caught.value.failures} == {f"{fs}/a/b", f"{fs}/a@1"}
     with refused(code=Code.RESOURCE_HAS_CLONES):
         zfs.destroy_resource(resource=f"{fs}/a", recursive=True)
-    assert zfs.resource_exists(f"{fs}/a/b@1")
+    with pytest.raises(ZfsError) as caught:
+        zfs.destroy_resource(resource=f"{fs}/a", clones=True, release_holds=True)
+    assert (caught.value.code, caught.value.errno) == (Code.RESOURCE_MOUNTED, errno.EBUSY)
+    assert [failure.name for failure in caught.value.failures] == [str(mounted / "a/b"), str(mounted / "a")]
+    assert zfs.resource_exists(f"{fs}/clone") and zfs.snapshot_holds(f"{fs}/a/b@1").keys() == {"keep"}
 
     with pytest.raises(ZfsError) as caught:
-        zfs.destroy_resource(resource=f"{fs}/a", clones=True)
+        zfs.destroy_resource(resource=f"{fs}/a", clones=True, unmount=True)
     assert caught.value.code == Code.RESOURCE_NOT_DESTROYED
     [held] = [failure for failure in caught.value.failures if failure.root_cause]
     assert (held.name, held.errnum, held.kind, held.holds) == (f"{fs}/a/b@1", errno.EBUSY, Type.SNAPSHOT, ("keep",))

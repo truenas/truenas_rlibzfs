@@ -181,6 +181,8 @@ enum rlibzfs_code {
     RLIBZFS_E_RESOURCE_NOT_DESTROYED = 615,
     // A snapshot of the clone to promote has the name of one of its origin's. `failures` names it.
     RLIBZFS_E_RESOURCE_PROMOTE_CONFLICT = 616,
+    // What the call would destroy is mounted at the mount points in `failures`, and the call does not unmount it.
+    RLIBZFS_E_RESOURCE_MOUNTED = 617,
     // The filesystem has `canmount=off`, and the mount is not forced.
     RLIBZFS_E_MOUNT_CANMOUNT_OFF = 700,
     // The resource is redacted, and the mount is not forced.
@@ -193,8 +195,6 @@ enum rlibzfs_code {
     RLIBZFS_E_MOUNT_NOT_EMPTY = 704,
     // The resource is not mounted at the mount point.
     RLIBZFS_E_MOUNT_NOT_MOUNTED_AT = 705,
-    // The unmount is to be forced although the mounts are to be left as they are.
-    RLIBZFS_E_MOUNT_FORCED_BUT_LEFT_MOUNTED = 706,
     // A filesystem or snapshot could not be mounted.
     RLIBZFS_E_MOUNT_FAILED = 707,
     // A filesystem or snapshot could not be unmounted.
@@ -241,6 +241,8 @@ enum rlibzfs_code {
     RLIBZFS_E_POOL_NOT_SCRUBBING = 816,
     // The pool does not have the feature enabled that the one of `failures` names.
     RLIBZFS_E_POOL_NEEDS_FEATURE = 817,
+    // Resources of the pool are mounted at the mount points in `failures`, and the call does not unmount them.
+    RLIBZFS_E_POOL_MOUNTED = 818,
     // No vdev of the pool has the name.
     RLIBZFS_E_DEVICE_NOT_FOUND = 900,
     // The device is a hot spare that is not in use.
@@ -400,7 +402,7 @@ enum rlibzfs_code {
 
 // What failed, or stands in the way of the call.
 struct rlibzfs_failure {
-    // The name of the resource, property, feature, device or host.
+    // The name of the resource, property, feature, device or host, or the mount point.
     const char *name;
     // Why it failed, or 0 when the error's code says so.
     int errnum;

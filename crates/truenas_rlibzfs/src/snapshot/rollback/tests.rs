@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 use truenas_nvpair::NvValue;
-use truenas_zfs_ioctl::Ioc;
+use truenas_zfs_ioctl::{Errno, Ioc};
 
 use super::*;
-use crate::snapshot::model::{Model, kernel, names, state};
+use crate::resource::mounts::fake;
+use crate::snapshot::model::{Model, kernel, mounts_in_the_way, names, state};
 
 fn listed(model: &mut Model, name: &str, props: &[(&str, u64)]) {
     let list = model.props.entry(name.to_owned()).or_default();
@@ -116,31 +117,32 @@ fn a_volume_that_reserves_less_than_its_size_by_the_property_its_pool_uses_or_ke
     }
 }
 
+fn cloned(tags: &[&str]) -> Model {
+    let mut model = Model::new(
+        &[
+            ("tank", 1),
+            ("tank/fs", 2),
+            ("tank/fs@to", 10),
+            ("tank/fs@new", 11),
+            ("tank/c", 12),
+            ("tank/c@h", 13),
+        ],
+        &[],
+    );
+    model.snapshot_with("tank/fs@new", &["tank/c"], &[]);
+    model.snapshot_with("tank/c@h", &[], tags);
+    model
+}
+
 #[test]
 fn a_rollback_that_destroys_clones_destroys_those_of_the_newer_snapshots_first_and_nothing_more_when_one_is_left() {
-    let _mounts = crate::resource::mounts::fake::install();
-    let tree = |tags: &[&str]| {
-        let mut model = Model::new(
-            &[
-                ("tank", 1),
-                ("tank/fs", 2),
-                ("tank/fs@to", 10),
-                ("tank/fs@new", 11),
-                ("tank/c", 12),
-                ("tank/c@h", 13),
-            ],
-            &[],
-        );
-        model.snapshot_with("tank/fs@new", &["tank/c"], &[]);
-        model.snapshot_with("tank/c@h", &[], tags);
-        model
-    };
+    let _mounts = fake::install();
     let args = RollbackResourceArgs {
         snapshot: "tank/fs@to",
         destroy_clones: true,
         ..RollbackResourceArgs::default()
     };
-    let (zfs, model) = kernel(tree(&[]));
+    let (zfs, model) = kernel(cloned(&[]));
     zfs.rollback_resource(&args).unwrap();
     let state_now = state(&model);
     assert_eq!(state_now.programs(), [["tank/c@h", "tank/c"]]);
@@ -148,11 +150,63 @@ fn a_rollback_that_destroys_clones_destroys_those_of_the_newer_snapshots_first_a
     assert_eq!(order, [Ioc::ChannelProgram, Ioc::DestroySnaps, Ioc::Rollback]);
     assert_eq!(state_now.history(), ["p: zfs rollback -R tank/fs -> tank/fs@to"]);
     drop(state_now);
-    let (zfs, model) = kernel(tree(&["keep"]));
+    let (zfs, model) = kernel(cloned(&["keep"]));
     let e = zfs.rollback_resource(&args).unwrap_err();
     assert!(matches!(e, Error::NotDestroyed { .. }), "{e:?}");
     let state = state(&model);
     let order: Vec<Ioc> = state.changes().iter().map(|(ioc, ..)| *ioc).collect();
     assert_eq!(order, [Ioc::ChannelProgram]);
     assert!(state.resources.contains_key("tank/fs@new"));
+}
+
+#[test]
+fn a_mount_of_a_clone_or_of_a_newer_snapshot_elsewhere_refuses_the_rollback_unless_the_mounts_go_too() {
+    let mounts = fake::install();
+    for (name, point) in [
+        ("tank/fs", "/mnt/fs"),
+        ("tank/fs@new", "/elsewhere"),
+        ("tank/c", "/mnt/c"),
+    ] {
+        mounts.get().mount_at(name, point);
+    }
+    let (zfs, model) = kernel(cloned(&[]));
+    let mut args = RollbackResourceArgs {
+        snapshot: "tank/fs@to",
+        destroy_clones: true,
+        ..RollbackResourceArgs::default()
+    };
+    assert_eq!(
+        mounts_in_the_way(zfs.rollback_resource(&args)),
+        ["/mnt/c", "/elsewhere"]
+    );
+    assert!(state(&model).changes().is_empty());
+    args.unmount = true;
+    zfs.rollback_resource(&args).unwrap();
+    assert_eq!(mounts.get().points(), ["/mnt/fs"]);
+    assert_eq!(
+        state(&model).resources.keys().collect::<Vec<_>>(),
+        ["tank", "tank/fs", "tank/fs@to"]
+    );
+}
+
+#[test]
+fn a_rollback_without_clones_unmounts_a_newer_snapshot_mounted_elsewhere_only_when_asked() {
+    let mounts = fake::install();
+    mounts.get().mount_at("tank/fs@new", "/elsewhere");
+    let (zfs, model) = kernel(Model::new(
+        &[("tank", 1), ("tank/fs", 2), ("tank/fs@to", 3), ("tank/fs@new", 4)],
+        &[],
+    ));
+    let mut args = RollbackResourceArgs {
+        snapshot: "tank/fs@to",
+        destroy_newer: true,
+        ..RollbackResourceArgs::default()
+    };
+    let e = zfs.rollback_resource(&args).unwrap_err();
+    assert_eq!(e.errno(), Some(Errno::EBUSY), "{e:?}");
+    assert!(state(&model).resources.contains_key("tank/fs@new"));
+    args.unmount = true;
+    zfs.rollback_resource(&args).unwrap();
+    assert!(mounts.get().points().is_empty());
+    assert!(!state(&model).resources.contains_key("tank/fs@new"));
 }

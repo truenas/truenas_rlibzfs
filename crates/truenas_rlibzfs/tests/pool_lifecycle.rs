@@ -13,8 +13,8 @@ use common::{
 };
 use truenas_rlibzfs::{
     CreatePoolArgs, CreateResourceArgs, CreateSnapshotsArgs, DestroyPoolArgs, Device, Errno, Error, KeyFormat,
-    MountResourceArgs, NewEncryption, NewKeySource, NewResource, NewSnapshots, Parity, PoolVdevs, UnmountResourceArgs,
-    VdevSpec,
+    MountResourceArgs, NewEncryption, NewKeySource, NewResource, NewSnapshots, Parity, PoolRefusal, PoolVdevs,
+    UnmountResourceArgs, VdevSpec,
 };
 use truenas_ros::mount::StatmountMask;
 
@@ -308,10 +308,23 @@ fn a_pool_destroyed_here_leaves_no_mount_and_the_directories_its_twin_leaves_aft
         if by_cli {
             run("zpool", &["destroy", &pool]);
         } else {
+            let refused = live.zfs.destroy_pool(&DestroyPoolArgs {
+                name: &pool,
+                unmount: false,
+            });
+            let Err(Error::PoolRefused {
+                reason: PoolRefusal::Mounted(points),
+                ..
+            }) = &refused
+            else {
+                panic!("{refused:?}")
+            };
+            assert_eq!(points.len(), 3, "{points:?}");
+            assert_eq!(mounts(&pool).len(), 4);
             live.zfs
                 .destroy_pool(&DestroyPoolArgs {
                     name: &pool,
-                    force: false,
+                    unmount: true,
                 })
                 .unwrap();
         }
@@ -364,7 +377,7 @@ fn a_busy_mount_leaves_the_pool_here_undestroyed_with_the_mounts_zpool_destroy_l
         } else {
             match live.zfs.destroy_pool(&DestroyPoolArgs {
                 name: &pool,
-                force: false,
+                unmount: true,
             }) {
                 Err(e @ Error::Unmount { .. }) => assert_eq!(e.errno(), Some(Errno::EBUSY)),
                 other => panic!("{other:?}"),
@@ -436,7 +449,7 @@ fn a_snapshot_of_the_root_mounted_outside_it_is_unmounted_here_where_it_leaves_z
             live.zfs
                 .destroy_pool(&DestroyPoolArgs {
                     name: &pool,
-                    force: false,
+                    unmount: true,
                 })
                 .unwrap();
             assert!(!pool_exists(&pool));
@@ -498,7 +511,7 @@ fn a_user_is_refused_a_pool_create_by_the_kernel_and_a_pool_destroy_at_its_first
     let _ = std::fs::remove_file(&file);
     match live.zfs.destroy_pool(&DestroyPoolArgs {
         name: &live.pool,
-        force: false,
+        unmount: true,
     }) {
         Err(e @ Error::Unmount { .. }) => assert_eq!(e.errno(), Some(Errno::EPERM)),
         other => panic!("{other:?}"),

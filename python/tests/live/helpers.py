@@ -123,7 +123,7 @@ class Pools:
         settle()
         for name in self.names:
             if self.zfs.pool_exists(name):
-                self.zfs.destroy_pool(name)
+                self.zfs.destroy_pool(name=name, unmount=True)
 
 
 def layout(pool: Pool) -> str:

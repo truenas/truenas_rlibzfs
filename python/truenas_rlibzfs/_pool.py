@@ -466,18 +466,27 @@ class PoolCalls(Handle):
         args.mount = mount
         self._done(self._lib.rlibzfs_create_pool(self._zfs, args))
 
-    def destroy_pool(self, name: str) -> None:
-        """Destroys a pool, as `zpool destroy` does, after it unmounted everything in it."""
+    def destroy_pool(self, *, name: str, unmount: bool = False) -> None:
+        """Destroys a pool, as `zpool destroy` does.
+
+        `unmount` unmounts everything in it first. Without it anything mounted fails the call with `Code.POOL_MOUNTED`,
+        and `failures` has the mount points.
+        """
         args = abi.rlibzfs_destroy_pool_args()
         args.name = to_c(name)
+        args.unmount = unmount
         self._done(self._lib.rlibzfs_destroy_pool(self._zfs, args))
 
-    def export_pool(self, *, name: str, force: bool = False) -> None:
-        """Exports a pool, as `zpool export` does, after it unmounted everything in it, and unloads its keys. `force`
-        exports a pool that uses a hot spare it shares with another pool.
+    def export_pool(self, *, name: str, unmount: bool = False, force: bool = False) -> None:
+        """Exports a pool, as `zpool export` does, and unloads its keys. `force` exports a pool that uses a hot spare it
+        shares with another pool.
+
+        `unmount` unmounts everything in it first. Without it anything mounted fails the call with `Code.POOL_MOUNTED`,
+        and `failures` has the mount points.
         """
         args = abi.rlibzfs_export_pool_args()
         args.name = to_c(name)
+        args.unmount = unmount
         args.force = force
         self._done(self._lib.rlibzfs_export_pool(self._zfs, args))
 

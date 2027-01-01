@@ -4,13 +4,13 @@
 use std::collections::{HashMap, HashSet};
 
 use truenas_nvpair::{NvList, NvValue};
-use truenas_ros::mount::MntFlags;
 use truenas_zfs_ioctl::{
     ChannelProgramArgs, DEFAULT_INSTRUCTION_LIMIT, DEFAULT_MEMORY_LIMIT, DatasetListArgs, DestroyArgs, Errno, Ioc,
     ObjsetMask, ObjsetStatsArgs, SnapshotListArgs,
 };
 
-use super::mount::{own_mount_point, remove_mount_point};
+use super::mount::{own_mount_point, remove_mount_point, unmount_each};
+use super::mounts::{ResourceMount, points_in_the_way};
 use super::name::{ZFS_MAX_DATASET_NAME_LEN, check_name};
 use super::{ResourceRefusal, ZfsType, kind_of, pool_of, resource_refused};
 use crate::error::Error;
@@ -35,9 +35,9 @@ pub struct DestroyResourceArgs<'a> {
     pub clones: bool,
     /// Whether every hold of each snapshot that goes is released first.
     pub release_holds: bool,
-    /// Whether the mounts are unmounted with `MNT_FORCE`, as `zfs destroy -f` unmounts them. ZFS on Linux ignores the
-    /// flag, so a busy mount stays.
-    pub force_unmount: bool,
+    /// Whether each mount of what goes is unmounted first, wherever it is in the caller's mount namespace, as
+    /// `zfs destroy` unmounts them. Without it a mount refuses the call.
+    pub unmount: bool,
     /// Whether a snapshot that goes but has holds or clones left is marked to be destroyed once the last of them
     /// goes, rather than fail, as truenas_pylibzfs's recursive destroy marks it. Its filesystem or volume is then
     /// left too. `zfs destroy -d` takes only snapshots.
@@ -90,6 +90,21 @@ impl Doomed {
     }
 }
 
+/// What [`Zfs::destroy_doomed`] destroys.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DoomedArgs<'a> {
+    /// What the call names, for its errors.
+    pub(crate) resource: &'a str,
+    /// What programs destroy, in order, all in one pool.
+    pub(crate) doomed: &'a [Doomed],
+    /// The snapshots that the call names, which are among `doomed` only when it destroys them independently.
+    pub(crate) snapshots: &'a [String],
+    pub(crate) independently: bool,
+    pub(crate) release_holds: bool,
+    pub(crate) unmount: bool,
+    pub(crate) defer: bool,
+}
+
 /// The most names one program destroys, well within the default instruction and memory limits.
 const NAMES_PER_PROGRAM: usize = 10_000;
 
@@ -102,26 +117,27 @@ impl Zfs {
     /// On its own, with nothing beneath it and no snapshots, it is destroyed (`ZFS_IOC_DESTROY`) with the hidden
     /// `%recv` child an interrupted receive leaves, which a delegated `destroy` and `mount` permission are enough for.
     /// Only when the kernel refuses it are its children and snapshots listed. When a filesystem has none but is busy,
-    /// its mounts are looked for, which for one that is not mounted takes a system call for each mounted filesystem of
-    /// its pool. Each of them in the caller's mount namespace is unmounted, and the destroy is sent again. The children
-    /// and snapshots of a resource with an interrupted receive are listed before the destroy, because the kernel
-    /// destroys `%recv` before it refuses a filesystem with other children.
-    /// One that another caller destroys between the read and the destroy counts as destroyed, as `zfs_destroy` counts
-    /// it, and nothing is logged.
+    /// its mounts in the caller's mount namespace are looked for, which for one that is not mounted takes a system call
+    /// for each mounted filesystem of its pool. Without [`DestroyResourceArgs::unmount`] any of them refuses the call,
+    /// and otherwise each of them is unmounted and the destroy is sent again. The children and snapshots of a resource
+    /// with an interrupted receive are listed before the destroy, because the kernel destroys `%recv` before it refuses
+    /// a filesystem with other children. One that another caller destroys between the read and the destroy counts as
+    /// destroyed, as `zfs_destroy` counts it, and nothing is logged.
     ///
     /// Recursively, what goes is put in the order `zfs_iter_dependents` (`lib/libzfs/libzfs_iter.c`) puts it: what is
     /// beneath a filesystem, then each of its snapshots after the clones of the snapshot, then the filesystem, with the
     /// `%recv` it has first. It reads each filesystem and volume with `ZFS_IOC_DATASET_LIST_NEXT`, its snapshots with
-    /// `ZFS_IOC_SNAPSHOT_LIST_NEXT` and its `%recv` with `ZFS_IOC_OBJSET_STATS`. With
+    /// `ZFS_IOC_SNAPSHOT_LIST_NEXT` and its `%recv` with `ZFS_IOC_OBJSET_STATS`. Then the mounts of all of it are
+    /// looked for, and without [`DestroyResourceArgs::unmount`] any of them refuses the call. With
     /// [`DestroyResourceArgs::release_holds`] the holds of each held snapshot are released in one `ZFS_IOC_RELEASE`.
-    /// Each mount of what goes is unmounted, deepest first, wherever it is, a snapshot's too, which `zfs.sync.destroy`
-    /// leaves busy. Then one channel program of this crate's (`ZFS_IOC_CHANNEL_PROGRAM`) destroys it all in one
-    /// transaction group, or several for more than ten thousand resources, which needs the privilege of the pool's
-    /// configuration, so root (`zfs_secpolicy_config`). The program destroys each resource only while it has the GUID
-    /// it was read with, so one that another caller destroys and creates again under its name in the meantime is left,
-    /// with those above it. It goes on past a resource it cannot destroy, as `zfs destroy -r` does, so that what can go
-    /// goes, and those above it are left with it, unmounted. A program that does nothing runs first, outside syncing
-    /// context, so that a caller without the privilege is refused before any hold is released or anything unmounted.
+    /// Each mount found is unmounted, deepest first, a snapshot's too, which `zfs.sync.destroy` leaves busy. Then one
+    /// channel program of this crate's (`ZFS_IOC_CHANNEL_PROGRAM`) destroys it all in one transaction group, or several
+    /// for more than ten thousand resources, which needs the privilege of the pool's configuration, so root
+    /// (`zfs_secpolicy_config`). The program destroys each resource only while it has the GUID it was read with, so one
+    /// that another caller destroys and creates again under its name in the meantime is left, with those above it. It
+    /// goes on past a resource it cannot destroy, as `zfs destroy -r` does, so that what can go goes, and those above
+    /// it are left with it, unmounted. A program that does nothing runs first, outside syncing context, so that a
+    /// caller without the privilege is refused before any hold is released or anything unmounted.
     ///
     /// The mount point directory of each filesystem that went is removed once it is empty, deepest first, with its
     /// `IMMUTABLE` attribute cleared first and any error ignored. A directory that stays gets the attribute back.
@@ -130,10 +146,11 @@ impl Zfs {
     /// # Errors
     ///
     /// [`Error::ResourceRefused`] for a name that is not a filesystem's or volume's, a pool's root, one with children
-    /// or snapshots that is not destroyed recursively, and a tree whose snapshots have clones outside it unless
-    /// [`DestroyResourceArgs::clones`], before anything is changed. [`Error::Unmount`] for a mount of the resource
-    /// on its own that could not be unmounted, with nothing destroyed. [`Error::NotDestroyed`] with each resource
-    /// that is left, when some could not be destroyed, and [`Error::Ioctl`] for the reads and the destroy.
+    /// or snapshots that is not destroyed recursively, a tree whose snapshots have clones outside it unless
+    /// [`DestroyResourceArgs::clones`], and with [`ResourceRefusal::Mounted`] when anything that would go is mounted
+    /// unless [`DestroyResourceArgs::unmount`], before anything is changed. [`Error::Unmount`] for a mount of the
+    /// resource on its own that could not be unmounted, with nothing destroyed. [`Error::NotDestroyed`] with each
+    /// resource that is left, when some could not be destroyed, and [`Error::Ioctl`] for the reads and the destroy.
     /// [`Error::HistoryNotLogged`] when all of it was done but the line could not be logged.
     pub fn destroy_resource(&self, args: &DestroyResourceArgs<'_>) -> Result<(), Error> {
         let name = args.resource;
@@ -151,15 +168,11 @@ impl Zfs {
             ZfsType::Filesystem => own_mount_point(name, &top.stats, top.props.as_ref(), altroot.as_deref())?,
             _ => None,
         };
-        let mut flags = MntFlags::UMOUNT_NOFOLLOW;
-        if args.force_unmount {
-            flags |= MntFlags::MNT_FORCE;
-        }
         if !args.recursive && !args.clones {
             let receiving = top
                 .props
                 .is_some_and(|props| props.contains(ZfsProp::ReceiveResumeToken.name()));
-            let destroyed = self.destroy_alone(name, kind, receiving, flags)?;
+            let destroyed = self.destroy_alone(name, kind, receiving, args.unmount)?;
             if let Some(point) = point {
                 remove_mount_point(&point, true);
             }
@@ -175,10 +188,14 @@ impl Zfs {
         if !outside.is_empty() {
             return Err(resource_refused(name, ResourceRefusal::HasClones(outside)));
         }
-        let failed = self.destroy_doomed(&doomed, args.release_holds, args.defer, flags)?;
-        if !failed.is_empty() {
-            return Err(self.not_destroyed(name, &doomed, &failed));
-        }
+        self.destroy_doomed(&DoomedArgs {
+            resource: name,
+            doomed: &doomed,
+            release_holds: args.release_holds,
+            unmount: args.unmount,
+            defer: args.defer,
+            ..DoomedArgs::default()
+        })?;
         self.log(|| {
             let flag = if args.clones { "-R" } else { "-r" };
             format!("zfs destroy {flag} {name}")
@@ -186,7 +203,7 @@ impl Zfs {
     }
 
     /// Destroys a resource with nothing beneath it. Returns false when another caller did.
-    fn destroy_alone(&self, name: &str, kind: ZfsType, receiving: bool, flags: MntFlags) -> Result<bool, Error> {
+    fn destroy_alone(&self, name: &str, kind: ZfsType, receiving: bool, unmount: bool) -> Result<bool, Error> {
         let refuse_dependents = || match self.dependents(name, kind)? {
             dependents if dependents.is_empty() => Ok(()),
             dependents => Err(resource_refused(name, ResourceRefusal::HasDependents(dependents))),
@@ -199,7 +216,11 @@ impl Zfs {
         if let Some(refusal @ (Errno::EBUSY | Errno::EEXIST)) = destroyed.as_ref().err().and_then(|e| e.errno()) {
             refuse_dependents()?;
             if refusal == Errno::EBUSY && kind == ZfsType::Filesystem {
-                if let Some(e) = self.unmount_each([name], flags)?.into_iter().next() {
+                let mounts = self.mounts_to_unmount([name])?;
+                if !unmount {
+                    refuse_mounted(name, &mounts)?;
+                }
+                if let Some(e) = unmount_each(&mounts).into_iter().next() {
                     return Err(e);
                 }
                 destroyed = destroy();
@@ -247,29 +268,31 @@ impl Zfs {
         Ok((walk.doomed, own))
     }
 
-    /// Destroys `doomed`, which is in one pool, in order.
-    pub(crate) fn destroy_doomed(
-        &self,
-        doomed: &[Doomed],
-        release_holds: bool,
-        defer: bool,
-        flags: MntFlags,
-    ) -> Result<HashMap<String, Errno>, Error> {
-        let Some(first) = doomed.first() else {
-            return Ok(HashMap::new());
-        };
-        let pool = pool_of(&first.name);
-        self.may_run_programs(pool)?;
+    /// Unmounts what goes, or refuses the call when anything but a snapshot destroyed independently is mounted, and
+    /// then destroys `doomed`.
+    pub(crate) fn destroy_doomed(&self, args: &DoomedArgs<'_>) -> Result<(), Error> {
+        let doomed = args.doomed;
+        if let Some(first) = doomed.first() {
+            self.may_run_programs(pool_of(&first.name))?;
+        }
+        let names = doomed.iter().map(Doomed::name);
+        let mut mounts = self.mounts_to_unmount(names.chain(args.snapshots.iter().map(String::as_str)))?;
+        if !args.unmount {
+            if args.independently {
+                mounts.retain(|mount| mount.in_snapdir() || !args.snapshots.contains(&mount.source));
+            }
+            refuse_mounted(args.resource, &mounts)?;
+        }
         let held: Vec<String> = doomed
             .iter()
             .filter(|doomed| doomed.held)
             .map(|doomed| doomed.name.clone())
             .collect();
-        if release_holds && !held.is_empty() {
+        if args.release_holds && !held.is_empty() {
             self.release_every_hold(&held)?;
         }
-        self.unmount_each(doomed.iter().map(Doomed::name), flags)?;
-        let failed = self.destroy_in_programs(pool, doomed, defer, NAMES_PER_PROGRAM)?;
+        unmount_each(&mounts);
+        let failed = self.destroy_in_programs(doomed, args.defer, NAMES_PER_PROGRAM)?;
         let mut points: Vec<&str> = doomed
             .iter()
             .filter(|doomed| !failed.contains_key(&doomed.name))
@@ -279,7 +302,10 @@ impl Zfs {
         for point in points {
             remove_mount_point(point, true);
         }
-        Ok(failed)
+        match failed.is_empty() {
+            true => Ok(()),
+            false => Err(self.not_destroyed(args.resource, doomed, &failed)),
+        }
     }
 
     fn may_run_programs(&self, pool: &str) -> Result<(), Error> {
@@ -317,7 +343,6 @@ impl Zfs {
 
     fn destroy_in_programs(
         &self,
-        pool: &str,
         doomed: &[Doomed],
         defer: bool,
         per_program: usize,
@@ -335,7 +360,7 @@ impl Zfs {
             arg.push("guids", NvValue::Uint64Array(guids)).expect("a short name");
             arg.push("defer", NvValue::BooleanValue(defer)).expect("a short name");
             let output = self.device().channel_program(&ChannelProgramArgs {
-                pool,
+                pool: pool_of(names[0]),
                 program: PROGRAM,
                 arg: &arg,
                 sync: true,
@@ -360,7 +385,7 @@ impl Zfs {
         Ok(failed)
     }
 
-    pub(crate) fn not_destroyed(&self, resource: &str, doomed: &[Doomed], failed: &HashMap<String, Errno>) -> Error {
+    fn not_destroyed(&self, resource: &str, doomed: &[Doomed], failed: &HashMap<String, Errno>) -> Error {
         let failures = doomed
             .iter()
             .filter_map(|doomed| {
@@ -512,6 +537,13 @@ impl<'a> DestroyWalk<'a> {
             ZfsType::Filesystem => own_mount_point(name, stats, props, self.altroot),
             _ => Ok(None),
         }
+    }
+}
+
+fn refuse_mounted(resource: &str, mounts: &[ResourceMount]) -> Result<(), Error> {
+    match points_in_the_way(mounts) {
+        points if points.is_empty() => Ok(()),
+        points => Err(resource_refused(resource, ResourceRefusal::Mounted(points))),
     }
 }
 

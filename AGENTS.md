@@ -472,6 +472,19 @@ reasoning lives.
   after an ioctl that failed (`zfsdev_ioctl_common`,
   `module/zfs/zfs_ioctl.c`). A device that is not open is sent, so that the
   call fails for it.
+- A destroy or export unmounts nothing unless the caller asks, where `zfs
+  destroy` and `zpool export` always unmount, so that no call takes away by
+  mistake what somebody uses. A mount refuses a whole tree or pool before
+  anything is changed, and the error has every mount point
+  (`DestroyResourceArgs::unmount`, `ResourceRefusal::Mounted`,
+  `PoolRefusal::Mounted`).
+- The mounts of a pool are looked for before its destroy or export is sent,
+  because the kernel logs either to the pool's history before it refuses it
+  (`Zfs::unmount_pool`; `zfs_ioc_pool_destroy`, `module/zfs/zfs_ioctl.c`).
+- A snapshot in `.zfs/snapshot` refuses no call. The kernel mounts it there when
+  somebody looks into it, and unmounts it itself before it destroys it
+  (`zfs_ioc_destroy_snaps`, `module/zfs/zfs_ioctl.c`). A channel program does
+  not, so the crate unmounts it first (`ResourceMount::in_snapdir`).
 - A destroy of a resource on its own is sent before its children, snapshots and
   mounts are looked for, because looking takes system calls that few destroys
   need, and the kernel refuses a resource that has any of them with `EBUSY` or
@@ -481,11 +494,10 @@ reasoning lives.
   before it refuses (`zfs_ioc_destroy`, `module/zfs/zfs_ioctl.c`). So the
   children and snapshots of a resource with an interrupted receive are looked
   for first.
-- A recursive destroy unmounts the tree and destroys it in channel programs
-  of the crate's own, one transaction group for each ten thousand names, which
-  go on past a failure and return every failure (`destroy_in_programs`,
-  `resource/destroy/program.lua`). `truenas_pylibzfs`'s Lua is LGPL-3.0 and
-  is not copied.
+- A recursive destroy runs in channel programs of the crate's own, one
+  transaction group for each ten thousand names, which go on past a failure and
+  return every failure (`destroy_in_programs`, `resource/destroy/program.lua`).
+  `truenas_pylibzfs`'s Lua is LGPL-3.0 and is not copied.
 - The program destroys a name only while it has the GUID the walk read. A
   resource destroyed and created again under its name since then is left.
   The walk read only what an earlier transaction group made. The kernel oopses
@@ -634,7 +646,7 @@ reasoning lives.
   do, unless the signal's handler raises an exception (`EventCalls.events`).
 - `Zfs` has no `close()`, because one thread could then close the handle while
   another uses it (`Handle.__init__`).
-- An option that does nothing on Linux is left out of `Zfs`. That is each one
+- An option that does nothing on Linux is left out of `Zfs`. That is the one
   that unmounts by force, since ZFS on Linux has no `umount_begin`
   (`zpl_super_operations`, `module/os/linux/zfs/zpl_super.c`).
 - Text with a NUL is refused, since C would act on the part before it (`to_c`),

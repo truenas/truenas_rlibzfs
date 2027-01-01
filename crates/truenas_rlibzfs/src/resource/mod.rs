@@ -299,12 +299,14 @@ pub enum ResourceRefusal {
     /// Snapshots of the tree have the named clones outside it, which only a destroy of clones destroys.
     /// [`Error::errno`] returns `EEXIST` for it, as the kernel does for a snapshot with clones.
     HasClones(Vec<String>),
+    /// What the call would destroy is mounted at the named mount points, deepest first, and the call does not unmount
+    /// it. A snapshot in `.zfs/snapshot` is not named, since it goes with the mount of its filesystem.
+    /// [`Error::errno`] returns `EBUSY` for it, as the kernel does.
+    Mounted(Vec<PathBuf>),
     /// The new name is the one the resource has already.
     SameName,
     /// The new name is beneath the named resource, which is the one renamed.
     BeneathItself(String),
-    /// An unmount is to be forced although the mounts are to be left as they are.
-    ForcedButLeftMounted,
 }
 
 impl ResourceRefusal {
@@ -314,6 +316,7 @@ impl ResourceRefusal {
             Self::Exists | Self::HasDependents(_) | Self::HasClones(_) => Some(Errno::EEXIST),
             Self::OtherPool(_) | Self::SameResource(_) => Some(Errno::EXDEV),
             Self::NoSuchHold(_) => Some(Errno::ESRCH),
+            Self::Mounted(_) => Some(Errno::EBUSY),
             _ => None,
         }
     }
@@ -356,9 +359,9 @@ impl fmt::Display for ResourceRefusal {
             Self::NotMountedAt(point) => write!(f, "has no mount at {point:?}"),
             Self::HasDependents(names) => write!(f, "has children or snapshots, which only -r destroys: {names:?}"),
             Self::HasClones(names) => write!(f, "has clones outside it, which only -R destroys: {names:?}"),
+            Self::Mounted(points) => write!(f, "has mounts, which the call does not unmount: {points:?}"),
             Self::SameName => f.write_str("is the name the resource has already"),
             Self::BeneathItself(resource) => write!(f, "is beneath {resource:?}, which cannot move beneath itself"),
-            Self::ForcedButLeftMounted => f.write_str("cannot have an unmount forced while its mounts are left"),
         }
     }
 }

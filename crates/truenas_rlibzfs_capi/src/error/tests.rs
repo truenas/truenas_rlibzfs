@@ -137,13 +137,13 @@ fn resource_refusals() -> [ResourceRefusal; 22] {
         ResourceRefusal::NotMountedAt(name()),
         ResourceRefusal::HasDependents(vec![name()]),
         ResourceRefusal::HasClones(vec![name()]),
+        ResourceRefusal::Mounted(vec![path()]),
         ResourceRefusal::SameName,
         ResourceRefusal::BeneathItself(name()),
-        ResourceRefusal::ForcedButLeftMounted,
     ]
 }
 
-fn pool_refusals() -> [PoolRefusal; 16] {
+fn pool_refusals() -> [PoolRefusal; 17] {
     [
         PoolRefusal::BadName(NameError::TooLong),
         PoolRefusal::NoStorage,
@@ -160,6 +160,7 @@ fn pool_refusals() -> [PoolRefusal; 16] {
         PoolRefusal::Rebuilding,
         PoolRefusal::NotScrubbing,
         PoolRefusal::NeedsFeature("resilver_defer"),
+        PoolRefusal::Mounted(vec![path()]),
         PoolRefusal::Vdev {
             class: VdevClass::Log,
             index: 1,
@@ -556,6 +557,25 @@ fn a_scan_that_needs_a_feature_names_it() {
     });
     let names: Vec<_> = failures(&error).iter().map(|failure| text(failure.name)).collect();
     assert_eq!((text(read(&error).subject), names), ("tank", vec!["resilver_defer"]));
+}
+
+#[test]
+fn what_is_mounted_in_the_way_of_a_call_is_named_by_its_mount_points() {
+    let points = || ["/mnt/b", "/mnt/a"].map(PathBuf::from).to_vec();
+    let refused = [
+        Error::ResourceRefused {
+            resource: "tank".into(),
+            reason: ResourceRefusal::Mounted(points()),
+        },
+        Error::PoolRefused {
+            pool: "tank".into(),
+            reason: PoolRefusal::Mounted(points()),
+        },
+    ];
+    for error in refused.map(described) {
+        let names: Vec<_> = failures(&error).iter().map(|failure| text(failure.name)).collect();
+        assert_eq!((read(&error).errnum, names), (Errno::EBUSY.0, vec!["/mnt/b", "/mnt/a"]));
+    }
 }
 
 #[test]

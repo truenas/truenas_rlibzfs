@@ -27,12 +27,15 @@ use truenas_zfs_ioctl::{
 use super::encryption::{KeySource, LoadEncryptionKeyArgs, ZFS_KEYSTATUS_UNAVAILABLE};
 #[cfg(test)]
 use super::mounts::fake;
-use super::mounts::{MountLookup, ResourceMount, ZFS_SUPER_MAGIC, mount_id_at, mounts_error, path_how};
+use super::mounts::{
+    MountLookup, ResourceMount, ZFS_SUPER_MAGIC, mount_id_at, mounts_error, path_how, points_in_the_way,
+};
 use super::name::check_name;
 use super::props::{Context, resource_props};
 use super::{ResourceRefusal, ZfsType, kind_of, pool_of, resource_refused};
 use crate::error::Error;
 use crate::pool::altroot::altroot_in;
+use crate::pool::vdevs::{PoolRefusal, pool_refused};
 use crate::props::{ZfsProp, ZfsPropSet, ZfsProps, ZfsTypes, prop_number, prop_string};
 use crate::zfs::Zfs;
 
@@ -434,10 +437,16 @@ impl Zfs {
     /// Unmounts each mount of the pool's resources, and then removes the mount point directory of each filesystem
     /// unmounted that took it from its parent or had the default, as `zpool_disable_datasets` does
     /// (`lib/libzfs/libzfs_mount.c`). A directory whose filesystem or pool cannot be read is left, as libzfs leaves it.
-    pub(crate) fn unmount_pool(&self, pool: &str, flags: MntFlags) -> Result<(), Error> {
+    /// Unless `allowed`, a mount refuses the pool.
+    pub(crate) fn unmount_pool(&self, pool: &str, allowed: bool) -> Result<(), Error> {
         let mut mounts = MountLookup::new(&self.mounts).mounts_in(pool, |source| pool_of(source) == pool)?;
         if mounts.is_empty() {
             return Ok(());
+        }
+        unmount_order(&mut mounts);
+        let in_the_way = points_in_the_way(&mounts);
+        if !allowed && !in_the_way.is_empty() {
+            return Err(pool_refused(pool, PoolRefusal::Mounted(in_the_way)));
         }
         let mut points = Vec::new();
         if let Ok((altroot, _)) = self.mount_pool(pool) {
@@ -454,9 +463,8 @@ impl Zfs {
                 }
             }
         }
-        unmount_order(&mut mounts);
         for mount in &mounts {
-            unmount(mount, flags)?;
+            unmount(mount, MntFlags::UMOUNT_NOFOLLOW)?;
         }
         points.sort_unstable_by(|a, b| b.cmp(a));
         for point in points {
@@ -465,15 +473,14 @@ impl Zfs {
         Ok(())
     }
 
-    /// Unmounts each mount of the resources named, and returns the errors of those that could not be unmounted.
-    pub(crate) fn unmount_each<'n>(
+    /// Each mount of the resources named, in the order they are unmounted.
+    pub(crate) fn mounts_to_unmount<'n>(
         &self,
         names: impl IntoIterator<Item = &'n str>,
-        flags: MntFlags,
-    ) -> Result<Vec<Error>, Error> {
+    ) -> Result<Vec<ResourceMount>, Error> {
         let mut mounts = MountLookup::new(&self.mounts).mounts_of(names)?;
         unmount_order(&mut mounts);
-        Ok(mounts.iter().filter_map(|mount| unmount(mount, flags).err()).collect())
+        Ok(mounts)
     }
 
     pub(crate) fn mount_pool(&self, name: &str) -> Result<(Option<String>, bool), Error> {
@@ -844,6 +851,12 @@ fn mount_on(
     )
 }
 
+/// Unmounts each mount, and returns the errors of those that could not be unmounted.
+pub(crate) fn unmount_each(mounts: &[ResourceMount]) -> Vec<Error> {
+    let unmounted = mounts.iter().map(|mount| unmount(mount, MntFlags::UMOUNT_NOFOLLOW));
+    unmounted.filter_map(Result::err).collect()
+}
+
 fn unmount(mount: &ResourceMount, flags: MntFlags) -> Result<(), Error> {
     let failed = |errno: i32| Error::Unmount {
         resource: mount.source.clone(),
@@ -851,6 +864,10 @@ fn unmount(mount: &ResourceMount, flags: MntFlags) -> Result<(), Error> {
         source: std::io::Error::from_raw_os_error(errno),
     };
     let os = |errno: OsErrno| failed(errno as i32);
+    #[cfg(test)]
+    if fake::unmount(mount.id) {
+        return Ok(());
+    }
     if mount_id_at(&mount.point).map_err(os)? != mount.id {
         return Err(failed(truenas_zfs_ioctl::Errno::EBUSY.0));
     }

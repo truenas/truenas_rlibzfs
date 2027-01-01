@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 use truenas_nvpair::NvValue;
-use truenas_ros::mount::MntFlags;
 use truenas_zfs_ioctl::{Errno, PoolCreateArgs, PoolDestroyArgs, ROOT_DATASET_PROPS};
 
 use super::set::{cachefile_rule, compatible_features, pool_rule};
@@ -160,9 +159,9 @@ fn create_rule(pool: &str, prop: PoolProp, value: NewValue) -> Result<NewValue, 
 pub struct DestroyPoolArgs<'a> {
     /// The pool.
     pub name: &'a str,
-    /// Whether its resources are unmounted with `MNT_FORCE`, as with `zpool destroy -f`. ZFS on Linux ignores the flag,
-    /// so a busy mount stays.
-    pub force: bool,
+    /// Whether each mount of its resources in the caller's mount namespace is unmounted first, as `zpool destroy`
+    /// unmounts them. Without it a mount refuses the call.
+    pub unmount: bool,
 }
 
 impl Zfs {
@@ -290,21 +289,24 @@ impl Zfs {
         logged
     }
 
-    /// Destroys a pool (`ZFS_IOC_POOL_DESTROY`), as `zpool destroy` does: first each mount of its resources is
-    /// unmounted, deepest first, and the mount point directory of each filesystem unmounted that took it from its
-    /// parent or had the default is removed, as `zpool_disable_datasets` does (`lib/libzfs/libzfs_mount.c`), here
-    /// with the mounts of the root's snapshots too. A pool the kernel cannot open can be destroyed too. It logs
+    /// Destroys a pool (`ZFS_IOC_POOL_DESTROY`), as `zpool destroy` does. With [`DestroyPoolArgs::unmount`] each mount
+    /// of its resources is unmounted first, deepest first, and the mount point directory of each filesystem unmounted
+    /// that took it from its parent or had the default is removed, as `zpool_disable_datasets` does
+    /// (`lib/libzfs/libzfs_mount.c`), here with the mounts of the root's snapshots too. Without it a mount refuses the
+    /// call before the kernel is asked, because the kernel logs the destroy to the pool's history before it refuses it
+    /// (`zfs_ioc_pool_destroy`, `module/zfs/zfs_ioctl.c`). A pool the kernel cannot open can be destroyed too. It logs
     /// `zpool destroy <name>` to the pool's history with the destroy itself, as truenas_pylibzfs logs it.
     ///
     /// # Errors
     ///
-    /// [`Error::PoolRefused`] for a name no pool can have. [`Error::Unmount`] for a mount that could not be
-    /// unmounted, with those before it unmounted, and nothing destroyed. [`Error::NoSuchPool`] when no imported pool
-    /// has the name, and [`Error::Ioctl`] with `EBUSY` while one of its resources is open or mounted elsewhere, such
-    /// as a volume, and `EPERM` without the privilege.
+    /// [`Error::PoolRefused`] for a name no pool can have, and with [`PoolRefusal::Mounted`] when a resource of the
+    /// pool is mounted unless [`DestroyPoolArgs::unmount`]. [`Error::Unmount`] for a mount that could not be unmounted,
+    /// with those before it unmounted, and nothing destroyed. [`Error::NoSuchPool`] when no imported pool has the name,
+    /// and [`Error::Ioctl`] with `EBUSY` while one of its resources is open, such as a volume, or mounted in another
+    /// mount namespace, and `EPERM` without the privilege.
     pub fn destroy_pool(&self, args: &DestroyPoolArgs<'_>) -> Result<(), Error> {
         let name = args.name;
-        self.release_pool(name, args.force)?;
+        self.release_pool(name, args.unmount)?;
         let history = self
             .history_prefix()
             .map(|prefix| log::line(prefix, &format!("zpool destroy {name}")));
@@ -318,16 +320,12 @@ impl Zfs {
         }
     }
 
-    /// Checks the name of a pool that is to be destroyed or exported, and unmounts its resources.
-    pub(super) fn release_pool(&self, name: &str, force: bool) -> Result<(), Error> {
+    /// Checks the name of a pool that is to be destroyed or exported, and unmounts its resources or refuses it.
+    pub(super) fn release_pool(&self, name: &str, unmount: bool) -> Result<(), Error> {
         if let Some(why) = pool_name_error(name, false) {
             return Err(pool_refused(name, PoolRefusal::BadName(why)));
         }
-        let mut flags = MntFlags::UMOUNT_NOFOLLOW;
-        if force {
-            flags |= MntFlags::MNT_FORCE;
-        }
-        self.unmount_pool(name, flags)
+        self.unmount_pool(name, unmount)
     }
 }
 

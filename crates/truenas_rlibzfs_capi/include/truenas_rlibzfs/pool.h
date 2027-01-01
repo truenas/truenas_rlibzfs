@@ -556,8 +556,8 @@ struct rlibzfs_create_pool_args {
 struct rlibzfs_destroy_pool_args {
     // The pool. It has to be given.
     const char *name;
-    // Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    bool force;
+    // Unmounts everything in the pool first. Without it anything mounted fails the call with `RLIBZFS_E_POOL_MOUNTED`.
+    bool unmount;
 };
 
 // What `rlibzfs_importable_pools()` looks for.
@@ -625,8 +625,9 @@ struct rlibzfs_import_pool_args {
 struct rlibzfs_export_pool_args {
     // The pool. It has to be given.
     const char *name;
-    // Exports a pool that uses a hot spare it shares with another pool, and unmounts with `MNT_FORCE`. ZFS on Linux
-    // ignores that, so what is busy stays mounted.
+    // Unmounts everything in the pool first. Without it anything mounted fails the call with `RLIBZFS_E_POOL_MOUNTED`.
+    bool unmount;
+    // Exports a pool that uses a hot spare it shares with another pool.
     bool force;
 };
 
@@ -814,8 +815,8 @@ void rlibzfs_pools_close(struct rlibzfs_pools *list);
 // Creates a pool and its root dataset, as `zpool create` does. Nothing is shared.
 int rlibzfs_create_pool(const struct rlibzfs *zfs, const struct rlibzfs_create_pool_args *args);
 
-// Destroys a pool, as `zpool destroy` does. It unmounts everything in the pool first. It fails with `EBUSY` while a
-// resource of the pool is open, such as a volume.
+// Destroys a pool, as `zpool destroy` does. It fails with `EBUSY` while a resource of the pool is open, such as a
+// volume.
 int rlibzfs_destroy_pool(const struct rlibzfs *zfs,
                          const struct rlibzfs_destroy_pool_args *args);
 
@@ -834,8 +835,8 @@ void rlibzfs_importable_pools_close(struct rlibzfs_importable_pools *list);
 // Imports a pool, as `zpool import -N` does. It mounts nothing and loads no key.
 int rlibzfs_import_pool(const struct rlibzfs *zfs, const struct rlibzfs_import_pool_args *args);
 
-// Exports a pool, as `zpool export` does, so that any host can import it. It unmounts everything in the pool first,
-// and unloads its keys. It fails with `EBUSY` while a resource of the pool is open, such as a volume.
+// Exports a pool, as `zpool export` does, so that any host can import it, and unloads its keys. It fails with `EBUSY`
+// while a resource of the pool is open, such as a volume.
 int rlibzfs_export_pool(const struct rlibzfs *zfs,
                         const struct rlibzfs_export_pool_args *args);
 

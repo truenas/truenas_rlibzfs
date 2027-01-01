@@ -18,7 +18,7 @@ use common::{
 };
 use truenas_rlibzfs::{
     Altroot, CreateResourceArgs, Errno, Error, ExportPoolArgs, Health, ImportError, ImportName, ImportPoolArgs,
-    ImportSource, ImportablePool, ImportablePoolsArgs, NewResource, PoolArgs, PoolId, PoolMask, PoolState,
+    ImportSource, ImportablePool, ImportablePoolsArgs, NewResource, PoolArgs, PoolId, PoolMask, PoolRefusal, PoolState,
     ResourceArgs, Vdev, VdevAux, VdevNameArgs, VdevState, Zfs, ZfsProp, ZfsPropSet, read_vdev_label,
 };
 use truenas_ros::mount::StatmountMask;
@@ -465,7 +465,12 @@ fn a_pool_imported_here_is_the_one_that_zpool_import_makes_of_it() {
                     writable.count() + usize::from(*case != "readonly"),
                     "{case}: {lines:?}"
                 );
-                live.zfs.export_pool(&ExportPoolArgs { name, force: false }).unwrap();
+                live.zfs
+                    .export_pool(&ExportPoolArgs {
+                        name,
+                        ..ExportPoolArgs::default()
+                    })
+                    .unwrap();
             }
             let label = read_vdev_label(File::open(&files[0]).unwrap()).unwrap().unwrap();
             assert_eq!(label.pool.as_deref(), Some(pool), "{case}");
@@ -486,6 +491,7 @@ fn a_pool_imported_here_is_the_one_that_zpool_import_makes_of_it() {
         .export_pool(&ExportPoolArgs {
             name: &renamed,
             force: true,
+            ..ExportPoolArgs::default()
         })
         .unwrap();
     assert_eq!(in_dir(&live.zfs, &dir).name(), renamed);
@@ -746,10 +752,20 @@ fn a_pool_exported_here_leaves_what_zpool_export_leaves() {
         if by_cli {
             refused_by("zpool", &["export", &pool]);
         } else {
-            let export = ExportPoolArgs {
+            let mut export = ExportPoolArgs {
                 name: &pool,
-                force: false,
+                force: true,
+                ..ExportPoolArgs::default()
             };
+            match live.zfs.export_pool(&export) {
+                Err(Error::PoolRefused {
+                    reason: PoolRefusal::Mounted(points),
+                    ..
+                }) => assert_eq!(points.len(), 3, "{points:?}"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(zfs_mounts(&pool, StatmountMask::MNT_POINT).len(), 3);
+            export.unmount = true;
             match live.zfs.export_pool(&export) {
                 Err(e @ Error::Unmount { .. }) => assert_eq!(e.errno(), Some(Errno::EBUSY)),
                 other => panic!("{other:?}"),
@@ -763,6 +779,7 @@ fn a_pool_exported_here_leaves_what_zpool_export_leaves() {
             live.zfs
                 .export_pool(&ExportPoolArgs {
                     name: &pool,
+                    unmount: true,
                     force: false,
                 })
                 .unwrap();
@@ -790,6 +807,7 @@ fn a_pool_exported_here_leaves_what_zpool_export_leaves() {
             let export = ExportPoolArgs {
                 name: &pool,
                 force: true,
+                ..ExportPoolArgs::default()
             };
             live.zfs.export_pool(&export).unwrap();
             match live.zfs.export_pool(&export) {
@@ -814,6 +832,7 @@ fn a_pool_that_uses_a_shared_spare_is_exported_only_with_force() {
     run("zpool", &["replace", "-w", &pool, &files[1], &files[2]]);
     let mut args = ExportPoolArgs {
         name: &pool,
+        unmount: true,
         force: false,
     };
     match live.zfs.export_pool(&args) {
@@ -854,6 +873,7 @@ fn a_user_cannot_search_devices_or_import_or_export_a_pool() {
     }
     let export = ExportPoolArgs {
         name: &live.pool,
+        unmount: true,
         force: false,
     };
     assert_eq!(live.zfs.export_pool(&export).unwrap_err().errno(), Some(Errno::EPERM));

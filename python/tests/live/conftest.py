@@ -49,7 +49,7 @@ def fs(zfs: Zfs, pool: str) -> Iterator[str]:
     yield name
     if zfs.resource_exists(name):
         settle()
-        zfs.destroy_resource(resource=name, recursive=True, clones=True, release_holds=True)
+        zfs.destroy_resource(resource=name, recursive=True, clones=True, release_holds=True, unmount=True)
 
 
 @pytest.fixture

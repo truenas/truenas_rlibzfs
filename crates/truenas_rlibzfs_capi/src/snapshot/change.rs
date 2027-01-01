@@ -196,6 +196,10 @@ pub struct rlibzfs_destroy_snapshots_args {
     pub release_holds: MaybeUninit<bool>,
     /// Destroys their clones first, wherever they are, with everything beneath them, which needs root.
     pub clones: MaybeUninit<bool>,
+    /// Unmounts the snapshots and clones first, wherever they are mounted. Without it a mounted clone fails the whole
+    /// call with `RLIBZFS_E_RESOURCE_MOUNTED`, and a snapshot fails with `EBUSY` while it is mounted anywhere but in
+    /// `.zfs/snapshot`.
+    pub unmount: MaybeUninit<bool>,
     /// Destroys each on its own, which needs root, so that those that cannot be destroyed do not keep the others.
     pub independently: MaybeUninit<bool>,
 }
@@ -213,6 +217,7 @@ pub unsafe extern "C" fn rlibzfs_destroy_snapshots(
             defer,
             release_holds,
             clones,
+            unmount,
             independently,
         } = take::args(args);
         let selection = selection!(snapshots);
@@ -221,6 +226,7 @@ pub unsafe extern "C" fn rlibzfs_destroy_snapshots(
             defer: arg!(defer),
             release_holds: arg!(release_holds),
             clones: arg!(clones),
+            unmount: arg!(unmount),
             independently: arg!(independently),
         })?)
     })
@@ -357,8 +363,10 @@ pub struct rlibzfs_rollback_resource_args {
     /// Destroys the clones of the newer snapshots too, with everything beneath them, which needs root. It implies
     /// `destroy_newer`.
     pub destroy_clones: MaybeUninit<bool>,
-    /// Unmounts such a clone with `MNT_FORCE`. ZFS on Linux ignores it, so one that is busy stays mounted.
-    pub force_unmount: MaybeUninit<bool>,
+    /// Unmounts the snapshots and clones that it destroys first, wherever they are mounted. Without it a mounted clone
+    /// fails the call with `RLIBZFS_E_RESOURCE_MOUNTED`, and a newer snapshot fails it with `EBUSY` while it is mounted
+    /// anywhere but in `.zfs/snapshot`.
+    pub unmount: MaybeUninit<bool>,
 }
 
 /// Rolls a filesystem or volume back to a snapshot, as `zfs rollback` does. It fails with `EEXIST` when there are newer
@@ -371,7 +379,7 @@ pub unsafe extern "C" fn rlibzfs_rollback_resource(
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
         let args = take!(args, rlibzfs_rollback_resource_args => RollbackResourceArgs {
-            snapshot, destroy_newer, destroy_clones, force_unmount,
+            snapshot, destroy_newer, destroy_clones, unmount,
         });
         Ok(library(zfs)?.rollback_resource(&args)?)
     })

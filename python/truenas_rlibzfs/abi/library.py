@@ -395,8 +395,8 @@ class Library(Protocol):
         """Creates a pool and its root dataset, as `zpool create` does. Nothing is shared."""
 
     def rlibzfs_destroy_pool(self, zfs: Ref[base.rlibzfs], args: Ref[pool.rlibzfs_destroy_pool_args], /) -> int:
-        """Destroys a pool, as `zpool destroy` does. It unmounts everything in the pool first. It fails with `EBUSY`
-        while a resource of the pool is open, such as a volume.
+        """Destroys a pool, as `zpool destroy` does. It fails with `EBUSY` while a resource of the pool is open, such as
+        a volume.
         """
 
     def rlibzfs_importable_pools(
@@ -419,8 +419,8 @@ class Library(Protocol):
         """Imports a pool, as `zpool import -N` does. It mounts nothing and loads no key."""
 
     def rlibzfs_export_pool(self, zfs: Ref[base.rlibzfs], args: Ref[pool.rlibzfs_export_pool_args], /) -> int:
-        """Exports a pool, as `zpool export` does, so that any host can import it. It unmounts everything in the pool
-        first, and unloads its keys. It fails with `EBUSY` while a resource of the pool is open, such as a volume.
+        """Exports a pool, as `zpool export` does, so that any host can import it, and unloads its keys. It fails with
+        `EBUSY` while a resource of the pool is open, such as a volume.
         """
 
     def rlibzfs_set_pool_properties(

@@ -4,6 +4,7 @@
 
 use std::ffi::{OsStr, c_char, c_int};
 use std::mem::MaybeUninit;
+use std::path::{Path, PathBuf};
 use std::{io, iter, ptr};
 
 use truenas_rlibzfs::{
@@ -195,6 +196,8 @@ pub enum rlibzfs_code {
     RLIBZFS_E_RESOURCE_NOT_DESTROYED = 615,
     /// A snapshot of the clone to promote has the name of one of its origin's. `failures` names it.
     RLIBZFS_E_RESOURCE_PROMOTE_CONFLICT = 616,
+    /// What the call would destroy is mounted at the mount points in `failures`, and the call does not unmount it.
+    RLIBZFS_E_RESOURCE_MOUNTED = 617,
 
     /// The filesystem has `canmount=off`, and the mount is not forced.
     RLIBZFS_E_MOUNT_CANMOUNT_OFF = 700,
@@ -208,8 +211,6 @@ pub enum rlibzfs_code {
     RLIBZFS_E_MOUNT_NOT_EMPTY = 704,
     /// The resource is not mounted at the mount point.
     RLIBZFS_E_MOUNT_NOT_MOUNTED_AT = 705,
-    /// The unmount is to be forced although the mounts are to be left as they are.
-    RLIBZFS_E_MOUNT_FORCED_BUT_LEFT_MOUNTED = 706,
     /// A filesystem or snapshot could not be mounted.
     RLIBZFS_E_MOUNT_FAILED = 707,
     /// A filesystem or snapshot could not be unmounted.
@@ -257,6 +258,8 @@ pub enum rlibzfs_code {
     RLIBZFS_E_POOL_NOT_SCRUBBING = 816,
     /// The pool does not have the feature enabled that the one of `failures` names.
     RLIBZFS_E_POOL_NEEDS_FEATURE = 817,
+    /// Resources of the pool are mounted at the mount points in `failures`, and the call does not unmount them.
+    RLIBZFS_E_POOL_MOUNTED = 818,
 
     /// No vdev of the pool has the name.
     RLIBZFS_E_DEVICE_NOT_FOUND = 900,
@@ -441,7 +444,7 @@ impl rlibzfs_code {
 #[repr(C)]
 #[derive(Debug)]
 pub struct rlibzfs_failure {
-    /// The name of the resource, property, feature, device or host.
+    /// The name of the resource, property, feature, device or host, or the mount point.
     pub name: *const c_char,
     /// Why it failed, or 0 when the error's code says so.
     pub errnum: c_int,
@@ -504,6 +507,7 @@ enum Item<'a> {
     Left(&'a DestroyFailure, bool),
     Feature(&'a str, &'a str),
     Device(&'a Vdev),
+    MountPoint(&'a Path),
 }
 
 impl Give for Item<'_> {
@@ -514,6 +518,7 @@ impl Give for Item<'_> {
             Self::Name(name) | Self::Failed(name, _) | Self::Feature(name, _) => name.give(arena),
             Self::Left(DestroyFailure { name, .. }, _) => name.give(arena),
             Self::Device(vdev) => vdev.name(&VdevNameArgs::default()).give(arena),
+            Self::MountPoint(point) => point.give(arena),
         };
         let mut item = rlibzfs_failure {
             name,
@@ -527,7 +532,7 @@ impl Give for Item<'_> {
             description: ptr::null(),
         };
         match *self {
-            Self::Name(_) | Self::Device(_) => {}
+            Self::Name(_) | Self::Device(_) | Self::MountPoint(_) => {}
             Self::Failed(_, errno) => item.errnum = errno.0,
             Self::Left(failure, root_cause) => {
                 let DestroyFailure {
@@ -574,6 +579,11 @@ impl<'a> About<'a> {
 
     fn naming(self, names: impl IntoIterator<Item = &'a String>) -> Self {
         let items = names.into_iter().map(|name| Item::Name(name)).collect();
+        Self { items, ..self }
+    }
+
+    fn mounted_at(self, points: &'a [PathBuf]) -> Self {
+        let items = points.iter().map(|point| Item::MountPoint(point)).collect();
         Self { items, ..self }
     }
 }
@@ -706,9 +716,9 @@ fn resource_refusal(reason: &ResourceRefusal) -> About<'_> {
         ResourceRefusal::NotMountedAt(_) => About::new(RLIBZFS_E_MOUNT_NOT_MOUNTED_AT),
         ResourceRefusal::HasDependents(names) => About::new(RLIBZFS_E_RESOURCE_HAS_DEPENDENTS).naming(names),
         ResourceRefusal::HasClones(names) => About::new(RLIBZFS_E_RESOURCE_HAS_CLONES).naming(names),
+        ResourceRefusal::Mounted(points) => About::new(RLIBZFS_E_RESOURCE_MOUNTED).mounted_at(points),
         ResourceRefusal::SameName => About::new(RLIBZFS_E_RESOURCE_SAME_NAME),
         ResourceRefusal::BeneathItself(resource) => named(RLIBZFS_E_RESOURCE_BENEATH_ITSELF, resource),
-        ResourceRefusal::ForcedButLeftMounted => About::new(RLIBZFS_E_MOUNT_FORCED_BUT_LEFT_MOUNTED),
     }
 }
 
@@ -735,6 +745,7 @@ fn pool_refusal(reason: &PoolRefusal) -> About<'_> {
                 ..About::new(RLIBZFS_E_POOL_NEEDS_FEATURE)
             };
         }
+        PoolRefusal::Mounted(points) => return About::new(RLIBZFS_E_POOL_MOUNTED).mounted_at(points),
         PoolRefusal::Vdev { .. } => RLIBZFS_E_POOL_VDEV,
     })
 }

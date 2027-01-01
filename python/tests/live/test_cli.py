@@ -193,6 +193,6 @@ def test_disk_named_unlike_its_device(zfs: Zfs, tmp_path_factory: pytest.TempPat
         link.symlink_to(disk)
         zfs.create_pool(name=name, storage=[str(link)])
         assert [(vdev.name, vdev.path) for vdev in zfs.pool(name=name).vdevs] == [(disk, str(link))]
-        zfs.destroy_pool(name)
+        zfs.destroy_pool(name=name)
     finally:
         run("losetup", "--detach", disk)

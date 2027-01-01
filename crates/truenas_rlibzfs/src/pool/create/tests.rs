@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 // SPDX-License-Identifier: MIT
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use truenas_nvpair::NvList;
@@ -10,6 +11,7 @@ use truenas_zfs_ioctl::{Errno, Ioc};
 
 use super::*;
 use crate::features::every_feature_but;
+use crate::pool::import::ExportPoolArgs;
 use crate::pool::vdevs::{Device, VdevClass, VdevRefusal, VdevSpec};
 use crate::resource::encryption::{KeyFormat, NewKeySource};
 use crate::resource::{NameError, mounts};
@@ -370,21 +372,16 @@ fn an_encrypted_root_needs_the_encryption_feature_and_its_key_reaches_the_kernel
 fn a_pool_destroy_logs_its_line_with_the_destroy_and_a_missing_pool_is_no_such_pool() {
     let _mounts = mounts::fake::install();
     let (zfs, log) = kernel(None);
-    zfs.destroy_pool(&DestroyPoolArgs {
-        name: "mirror1",
-        force: true,
-    })
-    .unwrap();
+    let args = |name| DestroyPoolArgs {
+        name,
+        ..DestroyPoolArgs::default()
+    };
+    zfs.destroy_pool(&args("mirror1")).unwrap();
     let silent = Zfs::fake_logging(None, |ioc, _, src, _| {
         assert_eq!((ioc, src.len()), (Ioc::PoolDestroy, 0));
         Ok(())
     });
-    silent
-        .destroy_pool(&DestroyPoolArgs {
-            name: "tank",
-            force: false,
-        })
-        .unwrap();
+    silent.destroy_pool(&args("tank")).unwrap();
     {
         let log = log.lock().unwrap();
         assert_eq!(log.len(), 1);
@@ -394,20 +391,57 @@ fn a_pool_destroy_logs_its_line_with_the_destroy_and_a_missing_pool_is_no_such_p
         );
     }
     let (zfs, _) = kernel(Some(Errno::ENOENT));
-    let missing = DestroyPoolArgs {
-        name: "gone",
-        force: false,
-    };
-    assert!(matches!(zfs.destroy_pool(&missing), Err(Error::NoSuchPool(pool)) if pool == "gone"));
+    assert!(matches!(zfs.destroy_pool(&args("gone")), Err(Error::NoSuchPool(pool)) if pool == "gone"));
     let (zfs, _) = kernel(Some(Errno::EBUSY));
-    assert_eq!(zfs.destroy_pool(&missing).unwrap_err().errno(), Some(Errno::EBUSY));
+    assert_eq!(zfs.destroy_pool(&args("gone")).unwrap_err().errno(), Some(Errno::EBUSY));
     for (name, why) in [("mirror", NameError::Reserved), ("1tank", NameError::NoLetter)] {
-        match zfs.destroy_pool(&DestroyPoolArgs { name, force: false }) {
+        match zfs.destroy_pool(&args(name)) {
             Err(Error::PoolRefused {
                 reason: PoolRefusal::BadName(found),
                 ..
             }) => assert_eq!(found, why),
             other => panic!("{other:?}"),
         }
+    }
+}
+
+#[test]
+fn a_mounted_pool_is_refused_before_the_kernel_logs_its_destroy_or_export_unless_its_mounts_go_too() {
+    let mounts = mounts::fake::install();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&sent);
+    let zfs = Zfs::fake(move |ioc, _, _, _| {
+        seen.lock().unwrap().push(ioc);
+        match ioc {
+            Ioc::PoolDestroy | Ioc::PoolExport => Ok(()),
+            _ => Err(Errno::EIO),
+        }
+    });
+    let release = |ioc, unmount| match ioc {
+        Ioc::PoolDestroy => zfs.destroy_pool(&DestroyPoolArgs { name: "tank", unmount }),
+        _ => zfs.export_pool(&ExportPoolArgs {
+            name: "tank",
+            unmount,
+            force: !unmount,
+        }),
+    };
+    for ioc in [Ioc::PoolDestroy, Ioc::PoolExport] {
+        mounts.get().mount_at("tank/fs", "/mnt/tank/fs");
+        mounts.get().mount_at("tank/fs@s", "/mnt/tank/fs/.zfs/snapshot/s");
+        let refused = release(ioc, false).unwrap_err();
+        assert_eq!(refused.errno(), Some(Errno::EBUSY));
+        let Error::PoolRefused {
+            reason: PoolRefusal::Mounted(points),
+            ..
+        } = refused
+        else {
+            panic!("{ioc}: {refused:?}")
+        };
+        assert_eq!(points, [Path::new("/mnt/tank/fs")]);
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(mounts.get().points().len(), 2);
+        release(ioc, true).unwrap();
+        assert!(mounts.get().points().is_empty());
+        assert_eq!(std::mem::take(&mut *sent.lock().unwrap()).last(), Some(&ioc));
     }
 }

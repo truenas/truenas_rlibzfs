@@ -97,7 +97,8 @@ static void
 test_import(struct rlibzfs *zfs)
 {
 	static const char *const dir = DISKS, *const feature = "draid";
-	const struct rlibzfs_export_pool_args exported = { .name = NEW }, renamed = { .name = NEW "2" };
+	struct rlibzfs_export_pool_args exported = { .name = NEW };
+	const struct rlibzfs_export_pool_args renamed = { .name = NEW "2" };
 	const struct rlibzfs_new_prop comment = { .name = "comment", .text = "imported" };
 	const struct rlibzfs_new_prop readonly = { .name = "readonly", .number = 1 };
 	struct rlibzfs_importable_pools_args search = {
@@ -109,6 +110,11 @@ test_import(struct rlibzfs *zfs)
 	char *printed;
 	uint64_t guid;
 
+	CHECK(rlibzfs_export_pool(zfs, &exported) == -1);
+	FAILED(RLIBZFS_E_POOL_MOUNTED, EBUSY);
+	CHECK(rlibzfs_last_error()->num_failures == 1 && exists(zfs, NEW));
+	SAME(rlibzfs_last_error()->failures[0].name, DISKS "/mnt");
+	exported.unmount = true;
 	WORKS(rlibzfs_export_pool(zfs, &exported) == 0);
 	CHECK(!exists(zfs, NEW));
 	pool = args.pool = only(zfs, &search, &list);

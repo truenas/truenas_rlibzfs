@@ -308,17 +308,17 @@ pub unsafe extern "C" fn rlibzfs_create_pool(zfs: *const rlibzfs, args: *const r
 pub struct rlibzfs_destroy_pool_args {
     /// The pool. It has to be given.
     pub name: *const c_char,
-    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    pub force: MaybeUninit<bool>,
+    /// Unmounts everything in the pool first. Without it anything mounted fails the call with `RLIBZFS_E_POOL_MOUNTED`.
+    pub unmount: MaybeUninit<bool>,
 }
 
-/// Destroys a pool, as `zpool destroy` does. It unmounts everything in the pool first. It fails with `EBUSY` while a
-/// resource of the pool is open, such as a volume.
+/// Destroys a pool, as `zpool destroy` does. It fails with `EBUSY` while a resource of the pool is open, such as a
+/// volume.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlibzfs_destroy_pool(zfs: *const rlibzfs, args: *const rlibzfs_destroy_pool_args) -> c_int {
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
-        let args = take!(args, rlibzfs_destroy_pool_args => DestroyPoolArgs { name, force });
+        let args = take!(args, rlibzfs_destroy_pool_args => DestroyPoolArgs { name, unmount });
         Ok(library(zfs)?.destroy_pool(&args)?)
     })
 }

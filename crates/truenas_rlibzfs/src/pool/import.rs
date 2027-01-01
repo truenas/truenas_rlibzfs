@@ -375,9 +375,11 @@ fn host_refusal(own: u64, config: &PoolConfig) -> Option<ImportError> {
 pub struct ExportPoolArgs<'a> {
     /// The pool.
     pub name: &'a str,
+    /// Whether each mount of its resources in the caller's mount namespace is unmounted first, as `zpool export`
+    /// unmounts them. Without it a mount refuses the call.
+    pub unmount: bool,
     /// Whether it is exported though it uses a hot spare that it shares with another pool, as `zpool export -f` exports
-    /// it. Its resources are then unmounted with `MNT_FORCE` too, but ZFS on Linux ignores that flag, so a busy mount
-    /// stays.
+    /// it.
     pub force: bool,
 }
 
@@ -494,22 +496,24 @@ impl Zfs {
         Ok(())
     }
 
-    /// Exports a pool (`ZFS_IOC_POOL_EXPORT`), as `zpool export` does. First each mount of its resources is unmounted,
-    /// as for [`Zfs::destroy_pool`]. Then the kernel writes to the pool's devices that it is not in use, which lets
-    /// any host import it, and unloads its keys. It logs `zpool export`, or `zpool export -f` with
-    /// [`ExportPoolArgs::force`], to the pool's history before the pool goes, as truenas_pylibzfs logs it.
+    /// Exports a pool (`ZFS_IOC_POOL_EXPORT`), as `zpool export` does. With [`ExportPoolArgs::unmount`] each mount of
+    /// its resources is unmounted first, and without it a mount refuses the call, as for [`Zfs::destroy_pool`]. Then
+    /// the kernel writes to the pool's devices that it is not in use, which lets any host import it, and unloads its
+    /// keys. It logs `zpool export`, or `zpool export -f` with [`ExportPoolArgs::force`], to the pool's history before
+    /// the pool goes, as truenas_pylibzfs logs it.
     ///
     /// # Errors
     ///
-    /// [`Error::PoolRefused`] for a name no pool can have. [`Error::Unmount`] for a mount that could not be
-    /// unmounted, with those before it unmounted, and the pool not exported. [`Error::NoSuchPool`] when no imported
-    /// pool has the name, and [`Error::Ioctl`] with `EBUSY` while one of its resources is open or mounted elsewhere,
-    /// such as a volume, `EXDEV` for a pool that uses a hot spare it shares with another without
-    /// [`ExportPoolArgs::force`], `EAGAIN` while the pool is suspended, `ZFS_ERR_EXPORT_IN_PROGRESS` while another
-    /// call exports it, and `EPERM` without the privilege.
+    /// [`Error::PoolRefused`] for a name no pool can have, and with [`PoolRefusal::Mounted`] when a resource of the
+    /// pool is mounted unless [`ExportPoolArgs::unmount`]. [`Error::Unmount`] for a mount that could not be unmounted,
+    /// with those before it unmounted, and the pool not exported. [`Error::NoSuchPool`] when no imported pool has the
+    /// name, and [`Error::Ioctl`] with `EBUSY` while one of its resources is open, such as a volume, or mounted in
+    /// another mount namespace, `EXDEV` for a pool that uses a hot spare it shares with another without
+    /// [`ExportPoolArgs::force`], `EAGAIN` while the pool is suspended, `ZFS_ERR_EXPORT_IN_PROGRESS` while another call
+    /// exports it, and `EPERM` without the privilege.
     pub fn export_pool(&self, args: &ExportPoolArgs<'_>) -> Result<(), Error> {
         let name = args.name;
-        self.release_pool(name, args.force)?;
+        self.release_pool(name, args.unmount)?;
         let line = if args.force { "zpool export -f" } else { "zpool export" };
         let history = self.history_prefix().map(|prefix| log::line(prefix, line));
         let exported = self.device().pool_export(&PoolExportArgs {

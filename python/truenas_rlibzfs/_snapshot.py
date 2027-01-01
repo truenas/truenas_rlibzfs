@@ -100,18 +100,24 @@ class SnapshotCalls(ResourceCalls):
         defer: bool = False,
         release_holds: bool = False,
         clones: bool = False,
+        unmount: bool = False,
         independently: bool = False,
     ) -> None:
         """Destroys snapshots, all of them or none unless `independently` is set. One that does not exist is skipped.
 
         `release_holds` releases their holds first, and `clones` destroys their clones first. `defer` marks a snapshot
         that has holds or clones, which goes with the last of them.
+
+        `unmount` unmounts the snapshots and clones first. Without it a mounted clone fails the whole call with
+        `Code.RESOURCE_MOUNTED`, and `failures` has the mount points. A snapshot then fails with `EBUSY` while it is
+        mounted anywhere but in `.zfs/snapshot`.
         """
         args = abi.rlibzfs_destroy_snapshots_args()
         _select(args.snapshots, snapshots)
         args.defer = defer
         args.release_holds = release_holds
         args.clones = clones
+        args.unmount = unmount
         args.independently = independently
         self._done(self._lib.rlibzfs_destroy_snapshots(self._zfs, args))
 
@@ -132,15 +138,17 @@ class SnapshotCalls(ResourceCalls):
         snapshot: str,
         destroy_newer: bool = False,
         destroy_clones: bool = False,
+        unmount: bool = False,
     ) -> None:
         """Rolls a filesystem or volume back to a snapshot, as `zfs rollback` does. It fails with `EEXIST` when there
         are newer snapshots or bookmarks, unless `destroy_newer` destroys them. `destroy_clones` destroys their clones
-        too.
+        too. `unmount` unmounts what it destroys first, as for `destroy_snapshots()`.
         """
         args = abi.rlibzfs_rollback_resource_args()
         args.snapshot = to_c(snapshot)
         args.destroy_newer = destroy_newer
         args.destroy_clones = destroy_clones
+        args.unmount = unmount
         self._done(self._lib.rlibzfs_rollback_resource(self._zfs, args))
 
     def snapshot_holds(self, snapshot: str) -> dict[str, int]:
