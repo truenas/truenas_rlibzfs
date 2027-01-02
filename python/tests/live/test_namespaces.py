@@ -15,20 +15,21 @@ import pytest
 from truenas_rlibzfs import Code, NewDevice, PoolScan, SendStream, Zfs
 
 
-def enter_namespaces() -> None:
-    """Moves the process into user and mount namespaces of its own, whose root it is."""
+def enter_namespace() -> None:
+    """Moves the process into a user namespace of its own, whose root it is."""
     uid, gid = os.getuid(), os.getgid()
-    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+    # A mount namespace as well would copy the mounts of tests that run meanwhile, and keep their filesystems busy.
+    os.unshare(os.CLONE_NEWUSER)
     Path("/proc/self/setgroups").write_text("deny")
     Path("/proc/self/uid_map").write_text(f"0 {uid} 1")
     Path("/proc/self/gid_map").write_text(f"0 {gid} 1")
 
 
 class Namespace:
-    """A process in namespaces of its own that calls functions."""
+    """A process in a user namespace of its own that calls functions."""
 
     def __init__(self) -> None:
-        self._process = ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=enter_namespaces)
+        self._process = ProcessPoolExecutor(1, mp_context=get_context("spawn"), initializer=enter_namespace)
         self._file = f"/proc/{self.call(os.getpid)}/ns/user"
 
     def call[T, **P](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
@@ -110,7 +111,7 @@ def export_pool(name: str) -> None:
 
 
 def destroy_pool(name: str) -> None:
-    Zfs().destroy_pool(name)
+    Zfs().destroy_pool(name=name)
 
 
 def scrub_pool(name: str) -> None:
@@ -177,7 +178,7 @@ def test_two_namespaces(tree: str, namespace: Namespace) -> None:
 def test_namespace_within_the_one_that_was_given(tree: str, namespace: Namespace) -> None:
     namespace.give(tree)
     assert namespace.call(exists, tree)
-    namespace.call(enter_namespaces)
+    namespace.call(enter_namespace)
     assert namespace.call(roots_seen) == []
     assert not namespace.call(exists, tree)
 

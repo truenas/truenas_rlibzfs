@@ -419,6 +419,7 @@ fn an_incremental_replication_after_renames_destroys_and_a_promote_leaves_the_tr
         .destroy_resource(&DestroyResourceArgs {
             resource: &name("/gone"),
             recursive: true,
+            unmount: true,
             ..DestroyResourceArgs::default()
         })
         .unwrap();

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 iXsystems, Inc, DBA TrueNAS
 // SPDX-License-Identifier: MIT
 
-use truenas_ros::mount::MntFlags;
 use truenas_zfs_ioctl::{DestroySnapshotsArgs as RawDestroySnapshotsArgs, Errno};
 
 use super::select::Snapshots;
 use crate::error::Error;
+use crate::resource::destroy::DoomedArgs;
 use crate::zfs::Zfs;
 
 /// What [`Zfs::destroy_snapshots`] destroys.
@@ -22,6 +22,9 @@ pub struct DestroySnapshotsArgs<'a> {
     /// Whether the clones of each snapshot are destroyed first, wherever they are, each with what is beneath it, its
     /// snapshots and their clones, as `zfs destroy -R` destroys them.
     pub clones: bool,
+    /// Whether each mount of the snapshots, and of the clones that go, is unmounted first, wherever it is in the
+    /// caller's mount namespace. Without it only the mounts of the snapshots in `.zfs/snapshot` are.
+    pub unmount: bool,
     /// Whether each snapshot that can be destroyed is, though others cannot, in a channel program of this crate's
     /// that needs root, rather than all of them or none in one ioctl that a delegated permission is enough for.
     pub independently: bool,
@@ -36,13 +39,15 @@ impl Zfs {
     /// fails. A delegated `destroy` permission is enough for the snapshots, and `release` for their holds.
     ///
     /// With [`DestroySnapshotsArgs::clones`], the clones go first, as [`Zfs::destroy_resource`] destroys a tree with
-    /// its clones, in one channel program that needs root. When any of them is left, no snapshot is destroyed, since
-    /// the kernel would refuse the snapshot it is a clone of, and with it the rest.
+    /// its clones, in one channel program that needs root. Without [`DestroySnapshotsArgs::unmount`] a mount of any of
+    /// them, or of a snapshot outside `.zfs/snapshot`, refuses the call. When any clone is left, no snapshot is
+    /// destroyed, since the kernel would refuse the snapshot it is a clone of, and with it the rest.
     ///
     /// With [`DestroySnapshotsArgs::independently`], each snapshot is read with its properties first, and the
     /// snapshots go in the same channel program as their clones, after them, each on its own: those that can go do,
-    /// and the program goes on past those that cannot. A snapshot with a clone that is left fails with `EEXIST`. When
-    /// none of the snapshots exists, nothing is destroyed or logged.
+    /// and the program goes on past those that cannot, such as one that is mounted outside `.zfs/snapshot` without
+    /// [`DestroySnapshotsArgs::unmount`]. A snapshot with a clone that is left fails with `EEXIST`. When none of the
+    /// snapshots exists, nothing is destroyed or logged.
     ///
     /// Once the snapshots are destroyed, it logs `zfs destroy <snapshots>` to the pool's history, with `-R ` before
     /// them when the clones went too and `-d ` for a deferred destroy, naming them as for [`Zfs::create_snapshots`].
@@ -53,13 +58,15 @@ impl Zfs {
     ///
     /// [`Error::ResourceRefused`] with [`ResourceRefusal::BadName`](crate::ResourceRefusal::BadName) for a name that is
     /// not a snapshot's and [`ResourceRefusal::OtherPool`](crate::ResourceRefusal::OtherPool) for one outside the pool
-    /// of the first, before anything is sent. [`Error::Ioctl`] with `ENOENT` when the top of a tree or the resource of
-    /// [`Snapshots::All`] or the pool does not exist, with [`ItemsFailed`](truenas_zfs_ioctl::Error::ItemsFailed)
-    /// naming each snapshot the kernel could not destroy, such as `EBUSY` for a held one and `EEXIST` for one with
-    /// clones, with none destroyed, and with `EPERM` without the permission. [`Error::NotDestroyed`] with what of the
-    /// clones is left, with no snapshot destroyed, or with [`DestroySnapshotsArgs::independently`] with each snapshot
-    /// and clone that is left, with the tags of each held snapshot, once the rest is destroyed. Nothing is logged then.
-    /// [`Error::HistoryNotLogged`] when the snapshots were destroyed but the line could not be logged.
+    /// of the first, before anything is sent, and with [`ResourceRefusal::Mounted`](crate::ResourceRefusal::Mounted)
+    /// for a mount that refuses the call, before anything is changed. [`Error::Ioctl`] with `ENOENT` when the top of a
+    /// tree or the resource of [`Snapshots::All`] or the pool does not exist, with
+    /// [`ItemsFailed`](truenas_zfs_ioctl::Error::ItemsFailed) naming each snapshot the kernel could not destroy, such
+    /// as `EBUSY` for a held or mounted one and `EEXIST` for one with clones, with none destroyed, and with `EPERM`
+    /// without the permission. [`Error::NotDestroyed`] with what of the clones is left, with no snapshot destroyed, or
+    /// with [`DestroySnapshotsArgs::independently`] with each snapshot and clone that is left, with the tags of each
+    /// held snapshot, once the rest is destroyed. Nothing is logged then. [`Error::HistoryNotLogged`] when the
+    /// snapshots were destroyed but the line could not be logged.
     pub fn destroy_snapshots(&self, args: &DestroySnapshotsArgs<'_>) -> Result<(), Error> {
         let names = self.snapshot_names(&args.snapshots)?;
         if args.independently {
@@ -68,12 +75,19 @@ impl Zfs {
         if names.is_empty() {
             return Ok(());
         }
-        if args.clones {
-            let doomed = self.clone_trees(&names)?;
-            let failed = self.destroy_doomed(&doomed, args.release_holds, false, MntFlags::UMOUNT_NOFOLLOW)?;
-            if !failed.is_empty() {
-                return Err(self.not_destroyed(&args.snapshots.shown(), &doomed, &failed));
-            }
+        if args.clones || args.unmount {
+            let clones = match args.clones {
+                true => self.clone_trees(&names)?,
+                false => Vec::new(),
+            };
+            self.destroy_doomed(&DoomedArgs {
+                resource: &args.snapshots.shown(),
+                doomed: &clones,
+                snapshots: &names,
+                release_holds: args.release_holds,
+                unmount: args.unmount,
+                ..DoomedArgs::default()
+            })?;
         }
         if args.release_holds {
             self.release_every_hold(&names)?;
@@ -93,10 +107,15 @@ impl Zfs {
         }
         let sent: Vec<String> = own.iter().map(|doomed| doomed.name().to_owned()).collect();
         doomed.extend(own);
-        let failed = self.destroy_doomed(&doomed, args.release_holds, args.defer, MntFlags::UMOUNT_NOFOLLOW)?;
-        if !failed.is_empty() {
-            return Err(self.not_destroyed(&args.snapshots.shown(), &doomed, &failed));
-        }
+        self.destroy_doomed(&DoomedArgs {
+            resource: &args.snapshots.shown(),
+            doomed: &doomed,
+            snapshots: &sent,
+            independently: true,
+            release_holds: args.release_holds,
+            unmount: args.unmount,
+            defer: args.defer,
+        })?;
         self.log_destroy(args, &sent.iter().map(String::as_str).collect::<Vec<_>>())
     }
 

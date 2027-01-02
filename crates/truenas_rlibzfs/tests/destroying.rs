@@ -6,7 +6,7 @@
 mod common;
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{
@@ -30,6 +30,29 @@ fn mounts(top: &str) -> Vec<String> {
         .collect();
     found.sort();
     found
+}
+
+fn points_outside_zfs_snapshot(top: &str) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = zfs_mounts(top, StatmountMask::MNT_POINT)
+        .into_iter()
+        .filter_map(|mount| mount.mnt_point)
+        .filter(|point| !point.to_str().unwrap().contains("/.zfs/snapshot/"))
+        .collect();
+    found.sort();
+    found
+}
+
+fn points_in_the_way(refused: Result<(), Error>) -> Vec<PathBuf> {
+    match refused {
+        Err(Error::ResourceRefused {
+            reason: ResourceRefusal::Mounted(mut points),
+            ..
+        }) => {
+            points.sort();
+            points
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 fn get(prop: &str, resource: &str) -> String {
@@ -106,6 +129,7 @@ fn recursive(resource: &str) -> DestroyResourceArgs<'_> {
     DestroyResourceArgs {
         resource,
         recursive: true,
+        unmount: true,
         ..DestroyResourceArgs::default()
     }
 }
@@ -155,6 +179,13 @@ fn a_tree_destroyed_here_goes_as_zfs_destroy_r_takes_its_twin_with_its_receive_s
         })
         .unwrap();
     assert!(mounts(&ours).contains(&format!("{ours}@s")), "{:?}", mounts(&ours));
+    let before = (names(&ours), mounts(&ours));
+    let refused = live.zfs.destroy_resource(&DestroyResourceArgs {
+        unmount: false,
+        ..recursive(&ours)
+    });
+    assert_eq!(points_in_the_way(refused), points_outside_zfs_snapshot(&ours));
+    assert_eq!((names(&ours), mounts(&ours)), before);
     live.zfs.destroy_resource(&recursive(&ours)).unwrap();
     run("zfs", &["destroy", "-r", &cli]);
     for (top, side) in [(&ours, "ours"), (&cli, "cli")] {
@@ -225,16 +256,24 @@ fn a_filesystem_destroyed_on_its_own_here_goes_as_zfs_destroy_takes_its_twin_and
         filesystem(&live, &kept);
         snapshot(&live, &format!("{kept}@s"));
     }
-    let alone = |resource: &str| {
+    let alone = |resource: &str, unmount| {
         live.zfs.destroy_resource(&DestroyResourceArgs {
             resource,
+            unmount,
             ..DestroyResourceArgs::default()
         })
     };
-    alone(&format!("{}/ours", scratch.0)).unwrap();
-    alone(&format!("{}/ours-locked", scratch.0)).unwrap();
+    let ours = format!("{}/ours", scratch.0);
+    let token = get("receive_resume_token", &ours);
+    assert_eq!(
+        points_in_the_way(alone(&ours, false)),
+        [Path::new(&format!("{base}/ours"))]
+    );
+    assert_eq!(get("receive_resume_token", &ours), token);
+    alone(&ours, true).unwrap();
+    alone(&format!("{}/ours-locked", scratch.0), false).unwrap();
     let kept = format!("{}/ours-kept", scratch.0);
-    let Err(e @ Error::ResourceRefused { .. }) = alone(&kept) else {
+    let Err(e @ Error::ResourceRefused { .. }) = alone(&kept, false) else {
         panic!("destroyed with a snapshot")
     };
     let Error::ResourceRefused { reason, .. } = &e else {
@@ -334,6 +373,7 @@ fn a_busy_mount_of_a_filesystem_on_its_own_is_left_with_nothing_destroyed() {
         .zfs
         .destroy_resource(&DestroyResourceArgs {
             resource: &busy,
+            unmount: true,
             ..DestroyResourceArgs::default()
         })
         .unwrap_err();
@@ -479,6 +519,7 @@ fn the_clones_of_a_snapshot_destroyed_here_go_with_it_as_zfs_destroy_with_depend
         .destroy_snapshots(&DestroySnapshotsArgs {
             snapshots: Snapshots::Named(&[&format!("{}@s", ours[0])]),
             clones: true,
+            unmount: true,
             ..DestroySnapshotsArgs::default()
         })
         .unwrap();
@@ -490,6 +531,47 @@ fn the_clones_of_a_snapshot_destroyed_here_go_with_it_as_zfs_destroy_with_depend
             assert_eq!(names(gone), Vec::<String>::new(), "{gone}");
             assert_eq!(mounts(gone), Vec::<String>::new(), "{gone}");
         }
+    }
+}
+
+#[test]
+fn a_snapshot_the_kernel_mounted_in_zfs_snapshot_goes_here_but_one_mounted_elsewhere_only_once_it_is_unmounted() {
+    let Some(live) = live() else { return };
+    if !as_root() {
+        return;
+    }
+    let scratch = Scratch::create(&live, "destroy-mounted-snapshots", &[]);
+    let base = scratch.mount_point().display().to_string();
+    let [used, elsewhere] = ["used", "elsewhere"].map(|name| format!("{}@{name}", scratch.0));
+    for independently in [false, true] {
+        snapshot(&live, &used);
+        snapshot(&live, &elsewhere);
+        std::fs::read_dir(format!("{base}/.zfs/snapshot/used"))
+            .unwrap()
+            .for_each(drop);
+        live.zfs
+            .mount_resource(&MountResourceArgs {
+                resource: &elsewhere,
+                mount_point: Some(&format!("{base}/elsewhere")),
+                ..MountResourceArgs::default()
+            })
+            .unwrap();
+        assert_eq!(mounts(&scratch.0), [scratch.0.clone(), elsewhere.clone(), used.clone()]);
+        let destroy = |snapshot: &str, unmount| {
+            live.zfs.destroy_snapshots(&DestroySnapshotsArgs {
+                snapshots: Snapshots::Named(&[snapshot]),
+                unmount,
+                independently,
+                ..DestroySnapshotsArgs::default()
+            })
+        };
+        destroy(&used, false).unwrap();
+        let e = destroy(&elsewhere, false).unwrap_err();
+        assert_eq!(e.errno(), Some(Errno::EBUSY), "{e:?}");
+        assert_eq!(names(&scratch.0), [scratch.0.clone(), elsewhere.clone()]);
+        destroy(&elsewhere, true).unwrap();
+        assert_eq!(names(&scratch.0), std::slice::from_ref(&scratch.0));
+        assert_eq!(mounts(&scratch.0), std::slice::from_ref(&scratch.0));
     }
 }
 
@@ -520,6 +602,7 @@ fn a_rollback_here_that_destroys_clones_leaves_what_zfs_rollback_with_dependents
         .rollback_resource(&RollbackResourceArgs {
             snapshot: &format!("{ours}@a"),
             destroy_clones: true,
+            unmount: true,
             ..RollbackResourceArgs::default()
         })
         .unwrap();

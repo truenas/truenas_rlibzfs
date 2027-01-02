@@ -342,6 +342,7 @@ class ResourceCalls(Handle):
         recursive: bool = False,
         clones: bool = False,
         release_holds: bool = False,
+        unmount: bool = False,
         defer: bool = False,
     ) -> None:
         """Destroys a filesystem or volume, as `zfs destroy` does.
@@ -349,12 +350,16 @@ class ResourceCalls(Handle):
         `recursive` destroys all beneath it and all of the snapshots too, and `clones` their clones as well.
         `release_holds` releases the holds of the snapshots first, and `defer` marks those that still have a hold or a
         clone, which go with the last of them.
+
+        `unmount` unmounts all of that first. Without it anything mounted fails the whole call with
+        `Code.RESOURCE_MOUNTED`, and `failures` has the mount points.
         """
         args = abi.rlibzfs_destroy_resource_args()
         args.resource = to_c(resource)
         args.recursive = recursive
         args.clones = clones
         args.release_holds = release_holds
+        args.unmount = unmount
         args.defer = defer
         self._done(self._lib.rlibzfs_destroy_resource(self._zfs, args))
 

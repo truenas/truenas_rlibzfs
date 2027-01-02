@@ -64,15 +64,6 @@ fn a_rename_it_cannot_make_is_refused_before_anything_is_changed() {
             "tank/a/b",
             Some(ResourceRefusal::BeneathItself("tank/a".into())),
         ),
-        (
-            RenameResourceArgs {
-                no_unmount: true,
-                force_unmount: true,
-                ..rename("tank/a", "tank/b")
-            },
-            "tank/a",
-            Some(ResourceRefusal::ForcedButLeftMounted),
-        ),
         (rename("tank/a", "tank/c"), "tank/c", Some(ResourceRefusal::Exists)),
         (
             RenameResourceArgs {
@@ -156,11 +147,6 @@ fn missing_ancestors_are_created_shallowest_first_and_the_flags_are_logged_as_zf
         ..rename("tank/v", "tank/x/y/z/v")
     })
     .unwrap();
-    zfs.rename_resource(&RenameResourceArgs {
-        force_unmount: true,
-        ..rename("tank/x/y/z/v", "tank/w")
-    })
-    .unwrap();
     let state = state(&model);
     let changes: Vec<(Ioc, String)> = state.changes().into_iter().map(|(ioc, name, _)| (ioc, name)).collect();
     assert_eq!(
@@ -169,16 +155,9 @@ fn missing_ancestors_are_created_shallowest_first_and_the_flags_are_logged_as_zf
             (Ioc::Create, "tank/x/y".to_owned()),
             (Ioc::Create, "tank/x/y/z".to_owned()),
             (Ioc::Rename, "tank/v".to_owned()),
-            (Ioc::Rename, "tank/x/y/z/v".to_owned()),
         ]
     );
-    assert_eq!(
-        state.history(),
-        [
-            "p: zfs rename -u -p tank/v -> tank/x/y/z/v",
-            "p: zfs rename -f tank/x/y/z/v -> tank/w",
-        ]
-    );
+    assert_eq!(state.history(), ["p: zfs rename -u -p tank/v -> tank/x/y/z/v"]);
 }
 
 #[test]

@@ -91,7 +91,7 @@ impl Scratch {
             recursive: true,
             clones: true,
             release_holds: true,
-            force_unmount: true,
+            unmount: true,
             defer: false,
         };
         for _ in 0..50 {
@@ -179,7 +179,7 @@ impl ScratchPool {
     pub fn destroy(&self) {
         let _ = Zfs::open().unwrap().destroy_pool(&DestroyPoolArgs {
             name: &self.0,
-            force: true,
+            unmount: true,
         });
     }
 }

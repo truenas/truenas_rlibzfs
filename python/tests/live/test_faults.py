@@ -28,7 +28,7 @@ def test_errors_of_a_device(zfs: Zfs, pools: Pools, error: str, on: str, counter
             zfs.sync_pool(name)
     else:
         data = write(pools.root / name, 4 * MIB)
-        zfs.export_pool(name=name)
+        zfs.export_pool(name=name, unmount=True)
         zfs.import_pool(pool=name, paths=[str(pools.directory)], props={"altroot": str(pools.root)})
         zfs.mount_resource(resource=name)
         with inject("-d", disk, "-e", error, "-T", on, "-f", "100", name):

@@ -405,7 +405,12 @@ fn an_error_that_is_not_the_pool_s_keeps_its_ioctl() {
 fn an_export_logs_whether_it_was_forced_before_the_pool_goes_and_nothing_of_its_own() {
     let (zfs, log) = kernel(Ok(()));
     for force in [false, true] {
-        zfs.export_pool(&ExportPoolArgs { name: "mirror1", force }).unwrap();
+        zfs.export_pool(&ExportPoolArgs {
+            name: "mirror1",
+            force,
+            ..ExportPoolArgs::default()
+        })
+        .unwrap();
     }
     let export = |forced, line: &str| {
         let line = Some(line.to_owned());
@@ -417,7 +422,7 @@ fn an_export_logs_whether_it_was_forced_before_the_pool_goes_and_nothing_of_its_
     );
     let args = ExportPoolArgs {
         name: "gone",
-        force: false,
+        ..ExportPoolArgs::default()
     };
     let (zfs, _) = kernel(Err(Errno::ENOENT));
     assert!(matches!(zfs.export_pool(&args), Err(Error::NoSuchPool(name)) if name == "gone"));
@@ -425,7 +430,7 @@ fn an_export_logs_whether_it_was_forced_before_the_pool_goes_and_nothing_of_its_
     assert_eq!(zfs.export_pool(&args).unwrap_err().errno(), Some(Errno::EXDEV));
     match zfs.export_pool(&ExportPoolArgs {
         name: "tank/fs",
-        force: false,
+        ..ExportPoolArgs::default()
     }) {
         Err(Error::PoolRefused { reason, .. }) => {
             assert!(matches!(reason, PoolRefusal::BadName(NameError::InvalidChar('/'))))

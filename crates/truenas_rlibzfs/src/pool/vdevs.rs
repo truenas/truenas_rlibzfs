@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::AsFd;
+use std::path::PathBuf;
 use std::{fmt, io};
 
 use truenas_nvpair::{NvList, NvValue};
@@ -250,8 +251,8 @@ impl fmt::Display for VdevRefusal {
     }
 }
 
-/// Why a pool is not created or changed as asked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Why a pool is not created, changed, destroyed or exported as asked.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(not(feature = "__exhaustive"), non_exhaustive)]
 pub enum PoolRefusal {
     /// The name is not one libzfs gives a new pool.
@@ -289,6 +290,10 @@ pub enum PoolRefusal {
     /// A scan needs the feature, which the pool does not have enabled. [`Error::errno`] returns `ENOTSUP`, as the
     /// kernel does.
     NeedsFeature(&'static str),
+    /// Resources of a pool to destroy or export are mounted at the named mount points, deepest first, and the call
+    /// does not unmount them. A snapshot in `.zfs/snapshot` is not named, since it goes with the mount of its
+    /// filesystem. [`Error::errno`] returns `EBUSY`, as the kernel does.
+    Mounted(Vec<PathBuf>),
     /// A vdev is refused.
     Vdev {
         /// Which of the pool's vdevs it is.
@@ -310,7 +315,8 @@ impl PoolRefusal {
             | Self::ErrorScrubbing
             | Self::ErrorScrubPaused
             | Self::Resilvering
-            | Self::Rebuilding => Some(Errno::EBUSY),
+            | Self::Rebuilding
+            | Self::Mounted(_) => Some(Errno::EBUSY),
             Self::NotScrubbing => Some(Errno::ENOENT),
             Self::NeedsFeature(_) => Some(Errno::ENOTSUP),
             _ => None,
@@ -336,6 +342,7 @@ impl fmt::Display for PoolRefusal {
             Self::Rebuilding => f.write_str("has a rebuild running"),
             Self::NotScrubbing => f.write_str("has no scrub to stop"),
             Self::NeedsFeature(feature) => write!(f, "does not have the {feature} feature enabled"),
+            Self::Mounted(points) => write!(f, "has mounts, which the call does not unmount: {points:?}"),
             Self::Vdev { class, index, reason } => write!(f, "has a {class} vdev {index} that {reason}"),
         }
     }

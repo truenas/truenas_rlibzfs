@@ -17,7 +17,8 @@ use crate::replication::stream::{
     Begin, FREE, Fletcher4, ReadBegin, SUBSTREAM, StreamFeatures, end_checksum, end_record, payload_len,
 };
 use crate::resource::destroy::clone_names;
-use crate::resource::{DMU_OST_ZFS, DMU_OST_ZVOL};
+use crate::resource::mounts::fake;
+use crate::resource::{DMU_OST_ZFS, DMU_OST_ZVOL, ResourceRefusal};
 use crate::zfs::Zfs;
 
 pub(crate) fn prop_entry(value: impl Into<NvValue>, source: Option<&str>) -> NvValue {
@@ -254,14 +255,15 @@ impl Model {
                 let mut errors = NvList::new();
                 for pair in snaps {
                     let snapshot = pair.name_str().unwrap();
-                    if let Some(errno) = self.refusal(snapshot).filter(|_| !defer) {
+                    fake::unmount_from_snapdir(snapshot);
+                    if let Some(errno) = self.refusal(snapshot, defer) {
                         errors.push(snapshot, errno.0).unwrap();
                     }
                 }
                 self.fail_with(cmd, dst, &errors)?;
                 for pair in snaps {
                     let snapshot = pair.name_str().unwrap();
-                    if self.refusal(snapshot).is_none() {
+                    if self.refusal(snapshot, false).is_none() {
                         self.resources.remove(snapshot);
                     }
                 }
@@ -663,25 +665,28 @@ impl Model {
     }
 
     fn destroy(&mut self, name: &str, defer: bool) -> i32 {
-        match self.refusal(name) {
-            Some(_) if defer && name.contains('@') => 0,
-            Some(errno) => errno.0,
-            None => {
-                self.resources.remove(name);
-                0
-            }
+        if let Some(errno) = self.refusal(name, defer) {
+            return errno.0;
         }
+        if self.refusal(name, false).is_none() {
+            self.resources.remove(name);
+        }
+        0
     }
 
     /// Why the kernel's destroy checks refuse `name` (`dsl_destroy_head_check_impl` and
     /// `dsl_destroy_snapshot_check_impl`).
-    fn refusal(&self, name: &str) -> Option<Errno> {
+    fn refusal(&self, name: &str, defer: bool) -> Option<Errno> {
         let has = |separator| {
             let prefix = format!("{name}{separator}");
             self.resources.keys().any(|other| other.starts_with(&prefix))
         };
-        if name.contains('@') {
-            if self.holds.get(name).is_some_and(|holds| !holds.is_empty()) {
+        if fake::is_mounted(name) {
+            Some(Errno::EBUSY)
+        } else if name.contains('@') {
+            if defer {
+                None
+            } else if self.holds.get(name).is_some_and(|holds| !holds.is_empty()) {
                 Some(Errno::EBUSY)
             } else if clone_names(self.props.get(name))
                 .iter()
@@ -867,6 +872,16 @@ fn inode_of(fd: i32) -> Option<u64> {
 
 pub(crate) fn state(model: &Arc<Mutex<Model>>) -> MutexGuard<'_, Model> {
     model.lock().unwrap()
+}
+
+pub(crate) fn mounts_in_the_way(refused: Result<(), Error>) -> Vec<String> {
+    match refused {
+        Err(Error::ResourceRefused {
+            reason: ResourceRefusal::Mounted(points),
+            ..
+        }) => points.iter().map(|point| point.display().to_string()).collect(),
+        other => panic!("{other:?}"),
+    }
 }
 
 pub(crate) fn names(set: &NvList) -> Vec<String> {

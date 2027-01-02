@@ -17,7 +17,8 @@ use super::pool_of;
 use crate::error::Error;
 use crate::props::{ZfsProp, ZfsPropSet};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "__fuzz"))]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
@@ -329,6 +330,21 @@ pub(crate) struct ResourceMount {
     pub(crate) id: u64,
     pub(crate) point: PathBuf,
     pub(crate) source: String,
+}
+
+impl ResourceMount {
+    /// Whether it is a snapshot in `.zfs/snapshot`, where the kernel mounts it on use (`zfsctl_snapshot_mount`,
+    /// `module/os/linux/zfs/zfs_ctldir.c`). It goes with the mount of its filesystem.
+    pub(crate) fn in_snapdir(&self) -> bool {
+        let dir = self.point.parent();
+        self.source.contains('@') && dir.is_some_and(|dir| dir.ends_with(".zfs/snapshot"))
+    }
+}
+
+/// The mount points for which a call refuses what it would otherwise unmount.
+pub(crate) fn points_in_the_way(mounts: &[ResourceMount]) -> Vec<PathBuf> {
+    let in_the_way = mounts.iter().filter(|mount| !mount.in_snapdir());
+    in_the_way.map(|mount| mount.point.clone()).collect()
 }
 
 fn resource_mount(id: u64, wanted: impl Fn(&str) -> bool) -> Result<Option<ResourceMount>, Error> {

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Exporting, destroying and importing pools."""
 
+from collections.abc import Callable
 import errno
 from pathlib import Path
 import shutil
@@ -57,7 +58,7 @@ def test_pool_that_is_not_there(zfs: Zfs, pools: Pools, where: list[str]) -> Non
     with refused(code=Code.POOL_NOT_FOUND, errnum=errno.ENOENT):
         zfs.export_pool(name=name)
     with refused(code=Code.POOL_NOT_FOUND, errnum=errno.ENOENT):
-        zfs.destroy_pool(name)
+        zfs.destroy_pool(name=name)
 
 
 def test_name_that_several_pools_have(zfs: Zfs, pools: Pools, where: list[str]) -> None:
@@ -86,7 +87,7 @@ def test_new_name(zfs: Zfs, pools: Pools, where: list[str], temporary: bool) -> 
 
 def test_properties(zfs: Zfs, pools: Pools, where: list[str]) -> None:
     name = pools.create(mount=True)
-    zfs.export_pool(name=name)
+    zfs.export_pool(name=name, unmount=True)
     with refused(code=Code.PROPERTY_BAD_VALUE, subject="comment"):
         zfs.import_pool(pool=name, paths=where, props={"readonly": "on", "comment": "x"})
     zfs.import_pool(pool=name, paths=where, props={"altroot": "/elsewhere", "readonly": "on"})
@@ -111,7 +112,7 @@ def test_features(zfs: Zfs, pools: Pools, where: list[str]) -> None:
 
 def test_destroyed_pool(zfs: Zfs, pools: Pools, where: list[str]) -> None:
     name = pools.create("mirror:2", mount=True)
-    zfs.destroy_pool(name)
+    zfs.destroy_pool(name=name, unmount=True)
     assert not zfs.pool_exists(name)
     assert list(zfs.importable_pools(paths=where)) == []
     [found] = zfs.importable_pools(paths=where, destroyed=True)
@@ -159,13 +160,27 @@ def test_missing_log(zfs: Zfs, pools: Pools, where: list[str]) -> None:
     assert zfs.pool(name=name).health == Health.DEGRADED
 
 
-def test_pool_that_is_busy(zfs: Zfs, pools: Pools) -> None:
+@pytest.mark.parametrize("remove", [Zfs.export_pool, Zfs.destroy_pool])
+def test_pool_that_is_mounted(zfs: Zfs, pools: Pools, remove: Callable[..., None]) -> None:
+    name = pools.create(mount=True)
+    mount_points = [str(pools.root / name / "child"), str(pools.root / name)]
+    zfs.create_resource(name=f"{name}/child", mount=True)
+    with pytest.raises(ZfsError) as caught:
+        remove(zfs, name=name)
+    error = caught.value
+    assert (error.code, error.errno, error.subject) == (Code.POOL_MOUNTED, errno.EBUSY, name)
+    assert [failure.name for failure in error.failures] == mount_points
+    assert all(Path(mount_point).is_mount() for mount_point in mount_points)
+    remove(zfs, name=name, unmount=True)
+    assert not zfs.pool_exists(name)
+
+
+@pytest.mark.parametrize("remove", [Zfs.export_pool, Zfs.destroy_pool])
+def test_pool_that_is_busy(zfs: Zfs, pools: Pools, remove: Callable[..., None]) -> None:
     name = pools.create(mount=True)
     with (pools.root / name / "open").open("w"):
         with refused(code=Code.MOUNT_UNMOUNT_FAILED, errnum=errno.EBUSY):
-            zfs.export_pool(name=name, force=True)
-        with refused(code=Code.MOUNT_UNMOUNT_FAILED, errnum=errno.EBUSY):
-            zfs.destroy_pool(name)
+            remove(zfs, name=name, unmount=True)
         assert zfs.pool_exists(name)
-    zfs.destroy_pool(name)
+    remove(zfs, name=name, unmount=True)
     assert not zfs.pool_exists(name)

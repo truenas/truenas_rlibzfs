@@ -605,8 +605,8 @@ class rlibzfs_destroy_pool_args(Structure):
 
     name: bytes
     """The pool. It has to be given."""
-    force: bool
-    """Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted."""
+    unmount: bool
+    """Unmounts everything in the pool first. Without it anything mounted fails the call with `Code.POOL_MOUNTED`."""
 
 
 class rlibzfs_importable_pools_args(Structure):
@@ -683,10 +683,10 @@ class rlibzfs_export_pool_args(Structure):
 
     name: bytes
     """The pool. It has to be given."""
+    unmount: bool
+    """Unmounts everything in the pool first. Without it anything mounted fails the call with `Code.POOL_MOUNTED`."""
     force: bool
-    """Exports a pool that uses a hot spare it shares with another pool, and unmounts with `MNT_FORCE`. ZFS on Linux
-    ignores that, so what is busy stays mounted.
-    """
+    """Exports a pool that uses a hot spare it shares with another pool."""
 
 
 class rlibzfs_set_pool_properties_args(Structure):
@@ -899,7 +899,7 @@ rlibzfs_create_pool_args._fields_ = [("name", c_char_p), ("vdevs", rlibzfs_pool_
     ("num_features", c_size_t), ("disabled_features", POINTER(c_char_p)), ("num_disabled_features", c_size_t),
     ("root_props", POINTER(rlibzfs_new_prop)), ("num_root_props", c_size_t),
     ("encryption", POINTER(rlibzfs_new_encryption)), ("force", c_bool), ("dry_run", c_bool), ("mount", c_bool)]
-rlibzfs_destroy_pool_args._fields_ = [("name", c_char_p), ("force", c_bool)]
+rlibzfs_destroy_pool_args._fields_ = [("name", c_char_p), ("unmount", c_bool)]
 rlibzfs_importable_pools_args._fields_ = [("paths", POINTER(c_char_p)), ("num_paths", c_size_t),
     ("cache_file", c_char_p), ("pool_name", c_char_p), ("pool_guid", c_uint64), ("destroyed", c_bool),
     ("vdev_names", rlibzfs_vdev_name_args)]
@@ -908,7 +908,7 @@ rlibzfs_importable_pool._fields_ = [("name", c_char_p), ("guid", c_uint64), ("co
 rlibzfs_import_pool_args._fields_ = [("pool", POINTER(rlibzfs_importable_pool)), ("new_name", c_char_p),
     ("temporary", c_bool), ("props", POINTER(rlibzfs_new_prop)), ("num_props", c_size_t),
     ("features", POINTER(c_char_p)), ("num_features", c_size_t), ("force", c_bool), ("allow_missing_log", c_bool)]
-rlibzfs_export_pool_args._fields_ = [("name", c_char_p), ("force", c_bool)]
+rlibzfs_export_pool_args._fields_ = [("name", c_char_p), ("unmount", c_bool), ("force", c_bool)]
 rlibzfs_set_pool_properties_args._fields_ = [("pool", c_char_p), ("props", POINTER(rlibzfs_new_prop)),
     ("num_props", c_size_t), ("features", POINTER(c_char_p)), ("num_features", c_size_t)]
 rlibzfs_online_device_args._fields_ = [("pool", c_char_p), ("device", c_char_p), ("expand", c_bool)]

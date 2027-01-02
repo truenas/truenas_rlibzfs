@@ -253,8 +253,6 @@ pub struct rlibzfs_rename_resource_args {
     pub parents: MaybeUninit<bool>,
     /// Leaves each mount where it is.
     pub no_unmount: MaybeUninit<bool>,
-    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    pub force_unmount: MaybeUninit<bool>,
 }
 
 /// Renames a filesystem or volume with everything beneath it, as `zfs rename` does. What is mounted is unmounted first,
@@ -267,7 +265,7 @@ pub unsafe extern "C" fn rlibzfs_rename_resource(
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
         let args = take!(args, rlibzfs_rename_resource_args => RenameResourceArgs {
-            resource, to, parents, no_unmount, force_unmount,
+            resource, to, parents, no_unmount,
         });
         Ok(library(zfs)?.rename_resource(&args)?)
     })
@@ -286,8 +284,9 @@ pub struct rlibzfs_destroy_resource_args {
     pub clones: MaybeUninit<bool>,
     /// Releases the holds of the snapshots first.
     pub release_holds: MaybeUninit<bool>,
-    /// Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted.
-    pub force_unmount: MaybeUninit<bool>,
+    /// Unmounts everything that it destroys first, wherever it is mounted. Without it anything mounted fails the whole
+    /// call with `RLIBZFS_E_RESOURCE_MOUNTED`.
+    pub unmount: MaybeUninit<bool>,
     /// Marks a snapshot that has holds or clones left, so that it is destroyed once the last of them goes, rather than
     /// failing for it. What it is a snapshot of stays until then.
     pub defer: MaybeUninit<bool>,
@@ -303,7 +302,7 @@ pub unsafe extern "C" fn rlibzfs_destroy_resource(
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
         let args = take!(args, rlibzfs_destroy_resource_args => DestroyResourceArgs {
-            resource, recursive, clones, release_holds, force_unmount, defer,
+            resource, recursive, clones, release_holds, unmount, defer,
         });
         Ok(library(zfs)?.destroy_resource(&args)?)
     })

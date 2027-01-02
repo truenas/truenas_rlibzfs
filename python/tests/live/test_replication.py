@@ -225,7 +225,7 @@ def abort(zfs: Zfs, name: str) -> None:
 
 
 def destroy(zfs: Zfs, name: str) -> None:
-    zfs.destroy_resource(resource=name, recursive=True)
+    zfs.destroy_resource(resource=name, recursive=True, unmount=True)
 
 
 @pytest.mark.parametrize("discard", [abort, destroy])

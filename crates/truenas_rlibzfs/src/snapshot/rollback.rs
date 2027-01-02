@@ -7,13 +7,12 @@ use truenas_zfs_ioctl::{
     SnapshotListArgs,
 };
 
-use truenas_ros::mount::MntFlags;
-
 use crate::error::Error;
 use crate::pool::altroot::Altroot;
 use crate::props::{ZfsProp, ZfsPropSet, ZfsTypes};
 use crate::resource::ResourceArgs;
 use crate::resource::create::reservation_prop;
+use crate::resource::destroy::DoomedArgs;
 use crate::resource::name::check_name;
 use crate::zfs::Zfs;
 
@@ -28,9 +27,10 @@ pub struct RollbackResourceArgs<'a> {
     /// Whether the clones of the newer snapshots are destroyed too, each with what is beneath it, its snapshots and
     /// their clones, as `zfs rollback -R` destroys them. It implies [`RollbackResourceArgs::destroy_newer`].
     pub destroy_clones: bool,
-    /// Whether the mounts of the clones that go are unmounted with `MNT_FORCE`, as `zfs rollback -R -f` unmounts them.
-    /// ZFS on Linux ignores the flag, so a busy mount stays.
-    pub force_unmount: bool,
+    /// Whether each mount of the snapshots and clones that go is unmounted first, wherever it is in the caller's mount
+    /// namespace, as `zfs rollback -R` unmounts the clones. Without it only the mounts of the snapshots in
+    /// `.zfs/snapshot` are.
+    pub unmount: bool,
 }
 
 impl Zfs {
@@ -43,7 +43,8 @@ impl Zfs {
     /// destroyed when the rollback fails. A snapshot taken meanwhile fails the rollback with `EEXIST`. With
     /// [`RollbackResourceArgs::destroy_clones`], the clones of the newer snapshots go before them, as
     /// [`Zfs::destroy_resource`] destroys a tree with its clones, in one channel program that needs root, and when
-    /// any of them is left nothing more is destroyed. Once it is rolled back, it logs
+    /// any of them is left nothing more is destroyed. Without [`RollbackResourceArgs::unmount`] a mount of any of them,
+    /// or of a newer snapshot outside `.zfs/snapshot`, then refuses the call. Once it is rolled back, it logs
     /// `zfs rollback <resource> -> <snapshot>` to the pool's history, as truenas_pylibzfs words it, with `-r ` before
     /// the resource for `destroy_newer` and `-R ` for `destroy_clones`.
     ///
@@ -56,14 +57,16 @@ impl Zfs {
     /// # Errors
     ///
     /// [`Error::ResourceRefused`] with [`ResourceRefusal::BadName`](crate::ResourceRefusal::BadName) for a name that is
-    /// not a snapshot's, before anything is sent. [`Error::Ioctl`] with `ENOENT` when the snapshot does not exist,
-    /// `EEXIST` when snapshots or bookmarks are newer than it, with
-    /// [`ItemsFailed`](truenas_zfs_ioctl::Error::ItemsFailed) naming each newer snapshot or bookmark that could not be
-    /// destroyed, such as `EBUSY` for a held snapshot and `EEXIST` for one with clones, `EAGAIN` for a snapshot taken
-    /// in the open transaction group, and `EPERM` without the permission. [`Error::NotDestroyed`] with what of the
-    /// clones is left, with no snapshot destroyed. [`Error::Ioctl`] from `ZFS_IOC_SET_PROP` when the volume was rolled
-    /// back but its new reservation could not be set, with nothing logged. [`Error::HistoryNotLogged`] when the
-    /// resource was rolled back but the line could not be logged.
+    /// not a snapshot's, before anything is sent, and with
+    /// [`ResourceRefusal::Mounted`](crate::ResourceRefusal::Mounted) for a mount that refuses the call, before anything
+    /// is changed. [`Error::Ioctl`] with `ENOENT` when the snapshot does not exist, `EEXIST` when snapshots or
+    /// bookmarks are newer than it, with [`ItemsFailed`](truenas_zfs_ioctl::Error::ItemsFailed) naming each newer
+    /// snapshot or bookmark that could not be destroyed, such as `EBUSY` for a held or mounted snapshot and `EEXIST`
+    /// for one with clones, `EAGAIN` for a snapshot taken in the open transaction group, and `EPERM` without the
+    /// permission. [`Error::NotDestroyed`] with what of the clones is left, with no snapshot destroyed.
+    /// [`Error::Ioctl`] from `ZFS_IOC_SET_PROP` when the volume was rolled back but its new reservation could not be
+    /// set, with nothing logged. [`Error::HistoryNotLogged`] when the resource was rolled back but the line could not
+    /// be logged.
     pub fn rollback_resource(&self, args: &RollbackResourceArgs<'_>) -> Result<(), Error> {
         check_name(args.snapshot, ZfsTypes::SNAPSHOT, false)?;
         let (resource, _) = args.snapshot.split_once('@').expect("a snapshot's name");
@@ -82,16 +85,18 @@ impl Zfs {
             })? {
                 snapshots.push(snapshot?.name);
             }
-            if args.destroy_clones {
-                let doomed = self.clone_trees(&snapshots)?;
-                let mut flags = MntFlags::UMOUNT_NOFOLLOW;
-                if args.force_unmount {
-                    flags |= MntFlags::MNT_FORCE;
-                }
-                let failed = self.destroy_doomed(&doomed, false, false, flags)?;
-                if !failed.is_empty() {
-                    return Err(self.not_destroyed(args.snapshot, &doomed, &failed));
-                }
+            if args.destroy_clones || args.unmount {
+                let clones = match args.destroy_clones {
+                    true => self.clone_trees(&snapshots)?,
+                    false => Vec::new(),
+                };
+                self.destroy_doomed(&DoomedArgs {
+                    resource: args.snapshot,
+                    doomed: &clones,
+                    snapshots: &snapshots,
+                    unmount: args.unmount,
+                    ..DoomedArgs::default()
+                })?;
             }
             let sent: Vec<&str> = snapshots.iter().map(String::as_str).collect();
             self.device().destroy_snapshots(&DestroySnapshotsArgs {

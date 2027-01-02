@@ -200,8 +200,6 @@ class rlibzfs_rename_resource_args(Structure):
     """Creates the missing ancestors of the new name, as filesystems."""
     no_unmount: bool
     """Leaves each mount where it is."""
-    force_unmount: bool
-    """Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted."""
 
 
 class rlibzfs_destroy_resource_args(Structure):
@@ -217,8 +215,10 @@ class rlibzfs_destroy_resource_args(Structure):
     """
     release_holds: bool
     """Releases the holds of the snapshots first."""
-    force_unmount: bool
-    """Unmounts with `MNT_FORCE`. ZFS on Linux ignores it, so what is busy stays mounted."""
+    unmount: bool
+    """Unmounts everything that it destroys first, wherever it is mounted. Without it anything mounted fails the whole
+    call with `Code.RESOURCE_MOUNTED`.
+    """
     defer: bool
     """Marks a snapshot that has holds or clones left, so that it is destroyed once the last of them goes, rather than
     failing for it. What it is a snapshot of stays until then.
@@ -477,9 +477,9 @@ rlibzfs_set_resource_properties_args._fields_ = [("resource", c_char_p), ("props
 rlibzfs_inherit_resource_property_args._fields_ = [("resource", c_char_p), ("property", c_char_p),
     ("source", c_uint)]
 rlibzfs_rename_resource_args._fields_ = [("resource", c_char_p), ("to", c_char_p), ("parents", c_bool),
-    ("no_unmount", c_bool), ("force_unmount", c_bool)]
+    ("no_unmount", c_bool)]
 rlibzfs_destroy_resource_args._fields_ = [("resource", c_char_p), ("recursive", c_bool), ("clones", c_bool),
-    ("release_holds", c_bool), ("force_unmount", c_bool), ("defer", c_bool)]
+    ("release_holds", c_bool), ("unmount", c_bool), ("defer", c_bool)]
 rlibzfs_mount_options._fields_ = [("atime", c_uint), ("relatime", c_uint), ("devices", c_uint), ("exec", c_uint),
     ("readonly", c_uint), ("setuid", c_uint), ("xattr", c_uint)]
 rlibzfs_mount_resource_args._fields_ = [("resource", c_char_p), ("mount_point", c_char_p),

@@ -236,18 +236,19 @@ pub unsafe extern "C" fn rlibzfs_import_pool(zfs: *const rlibzfs, args: *const r
 pub struct rlibzfs_export_pool_args {
     /// The pool. It has to be given.
     pub name: *const c_char,
-    /// Exports a pool that uses a hot spare it shares with another pool, and unmounts with `MNT_FORCE`. ZFS on Linux
-    /// ignores that, so what is busy stays mounted.
+    /// Unmounts everything in the pool first. Without it anything mounted fails the call with `RLIBZFS_E_POOL_MOUNTED`.
+    pub unmount: MaybeUninit<bool>,
+    /// Exports a pool that uses a hot spare it shares with another pool.
     pub force: MaybeUninit<bool>,
 }
 
-/// Exports a pool, as `zpool export` does, so that any host can import it. It unmounts everything in the pool first,
-/// and unloads its keys. It fails with `EBUSY` while a resource of the pool is open, such as a volume.
+/// Exports a pool, as `zpool export` does, so that any host can import it, and unloads its keys. It fails with `EBUSY`
+/// while a resource of the pool is open, such as a volume.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlibzfs_export_pool(zfs: *const rlibzfs, args: *const rlibzfs_export_pool_args) -> c_int {
     // SAFETY: the caller keeps the header's rules.
     status(|| unsafe {
-        let args = take!(args, rlibzfs_export_pool_args => ExportPoolArgs { name, force });
+        let args = take!(args, rlibzfs_export_pool_args => ExportPoolArgs { name, unmount, force });
         Ok(library(zfs)?.export_pool(&args)?)
     })
 }

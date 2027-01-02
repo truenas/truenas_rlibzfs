@@ -178,6 +178,11 @@ class rlibzfs_destroy_snapshots_args(Structure):
     """Releases their holds first. The holds stay released when the destroy then fails."""
     clones: bool
     """Destroys their clones first, wherever they are, with everything beneath them, which needs root."""
+    unmount: bool
+    """Unmounts the snapshots and clones first, wherever they are mounted. Without it a mounted clone fails the whole
+    call with `Code.RESOURCE_MOUNTED`, and a snapshot fails with `EBUSY` while it is mounted anywhere but in
+    `.zfs/snapshot`.
+    """
     independently: bool
     """Destroys each on its own, which needs root, so that those that cannot be destroyed do not keep the others."""
 
@@ -237,8 +242,11 @@ class rlibzfs_rollback_resource_args(Structure):
     """Destroys the clones of the newer snapshots too, with everything beneath them, which needs root. It implies
     `destroy_newer`.
     """
-    force_unmount: bool
-    """Unmounts such a clone with `MNT_FORCE`. ZFS on Linux ignores it, so one that is busy stays mounted."""
+    unmount: bool
+    """Unmounts the snapshots and clones that it destroys first, wherever they are mounted. Without it a mounted clone
+    fails the call with `Code.RESOURCE_MOUNTED`, and a newer snapshot fails it with `EBUSY` while it is mounted anywhere
+    but in `.zfs/snapshot`.
+    """
 
 
 rlibzfs_snapshots_args._fields_ = [("resource", c_char_p), ("props", POINTER(c_char_p)), ("num_props", c_size_t),
@@ -257,11 +265,11 @@ rlibzfs_snapshot_selection._fields_ = [("select", c_uint), ("names", POINTER(c_c
 rlibzfs_create_snapshots_args._fields_ = [("snapshots", rlibzfs_snapshot_selection),
     ("user_props", POINTER(rlibzfs_new_prop)), ("num_user_props", c_size_t)]
 rlibzfs_destroy_snapshots_args._fields_ = [("snapshots", rlibzfs_snapshot_selection), ("defer", c_bool),
-    ("release_holds", c_bool), ("clones", c_bool), ("independently", c_bool)]
+    ("release_holds", c_bool), ("clones", c_bool), ("unmount", c_bool), ("independently", c_bool)]
 rlibzfs_hold_snapshots_args._fields_ = [("snapshots", rlibzfs_snapshot_selection), ("tag", c_char_p)]
 rlibzfs_temporary_holds._fields_ = [("skipped", POINTER(c_char_p)), ("num_skipped", c_size_t)]
 rlibzfs_release_holds_args._fields_ = [("snapshots", rlibzfs_snapshot_selection), ("tag", c_char_p)]
 rlibzfs_rename_snapshot_args._fields_ = [("snapshot", c_char_p), ("to", c_char_p), ("recursive", c_bool),
     ("no_unmount", c_bool)]
 rlibzfs_rollback_resource_args._fields_ = [("snapshot", c_char_p), ("destroy_newer", c_bool),
-    ("destroy_clones", c_bool), ("force_unmount", c_bool)]
+    ("destroy_clones", c_bool), ("unmount", c_bool)]

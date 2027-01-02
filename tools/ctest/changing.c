@@ -282,10 +282,14 @@ test_destroy(struct rlibzfs *zfs)
 	CHECK(rlibzfs_destroy_resource(zfs, &args) == -1);
 	FAILED(RLIBZFS_E_RESOURCE_HAS_DEPENDENTS, EEXIST);
 	CHECK(rlibzfs_last_error()->num_failures > 0 && exists(zfs, TOP "/v"));
+	args.recursive = true;
+	CHECK(rlibzfs_destroy_resource(zfs, &args) == -1);
+	FAILED(RLIBZFS_E_RESOURCE_MOUNTED, EBUSY);
+	CHECK(rlibzfs_last_error()->num_failures > 0 && exists(zfs, TOP "/v"));
 
 	free(output("udevadm settle"));
 	WORKS(rlibzfs_hold_snapshots(zfs, &hold, NULL) == 0);
-	args.recursive = true;
+	args.unmount = true;
 	CHECK(rlibzfs_destroy_resource(zfs, &args) == -1);
 	FAILED(RLIBZFS_E_RESOURCE_NOT_DESTROYED, EBUSY);
 	left = rlibzfs_last_error()->failures;

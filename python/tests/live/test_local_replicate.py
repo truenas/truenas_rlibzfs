@@ -95,7 +95,7 @@ def test_properties(zfs: Zfs, fs: str, source: str) -> None:
     def replicated(props: NewProps, exclude: tuple[str, ...]) -> dict[str, tuple[str | None, Source]]:
         zfs.local_replicate(stream=stream, target=target, props=props, exclude=exclude)
         found = zfs.resource(name=target, props=["compression", "atime"], user_props=True).props
-        zfs.destroy_resource(resource=target, recursive=True)
+        zfs.destroy_resource(resource=target, recursive=True, unmount=True)
         return {name: (prop.text, prop.source) for name, prop in found.items()}
 
     assert replicated({}, ()) == {

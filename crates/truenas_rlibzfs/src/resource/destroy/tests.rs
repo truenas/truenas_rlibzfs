@@ -10,7 +10,7 @@ use truenas_zfs_ioctl::{Errno, Ioc};
 use super::*;
 use crate::resource::mounts::fake;
 use crate::resource::tests::Scratch;
-use crate::snapshot::model::{Model, guid, kernel, prop_entry, state};
+use crate::snapshot::model::{Model, guid, kernel, mounts_in_the_way, prop_entry, state};
 
 impl Scratch {
     fn mount_point(&self, model: &mut Model, resource: &str, at: &str) -> PathBuf {
@@ -189,6 +189,35 @@ fn what_cannot_go_is_left_with_a_held_snapshot_and_its_tags_as_the_root_cause_an
 }
 
 #[test]
+fn a_tree_with_anything_mounted_is_left_whole_with_its_holds_unless_its_mounts_go_too() {
+    let mounts = fake::install();
+    for (name, point) in [
+        ("tank/other", "/mnt/other"),
+        ("tank/t/a@s", "/elsewhere"),
+        ("tank/t/b", "/mnt/t/b"),
+        ("tank/t/b@held", "/mnt/t/b/.zfs/snapshot/held"),
+        ("tank/t/c", "/mnt/t/c"),
+    ] {
+        mounts.get().mount_at(name, point);
+    }
+    let (zfs, model) = kernel(held_tree());
+    let mut args = DestroyResourceArgs {
+        release_holds: true,
+        ..recursive("tank/t")
+    };
+    assert_eq!(
+        mounts_in_the_way(zfs.destroy_resource(&args)),
+        ["/mnt/t/c", "/mnt/t/b", "/elsewhere"]
+    );
+    assert!(state(&model).changes().is_empty());
+    assert_eq!(mounts.get().points().len(), 5);
+    args.unmount = true;
+    zfs.destroy_resource(&args).unwrap();
+    assert_eq!(mounts.get().points(), ["/mnt/other"]);
+    assert_eq!(state(&model).resources.keys().collect::<Vec<_>>(), ["tank"]);
+}
+
+#[test]
 fn a_resource_created_again_under_its_name_after_the_tree_was_read_is_left_with_those_above_it() {
     let _mounts = fake::install();
     let mut model = Model::new(&[("tank", 1), ("tank/t", 2), ("tank/t/a", 3), ("tank/t/b", 4)], &[]);
@@ -300,6 +329,26 @@ fn a_resource_on_its_own_is_left_mounted_with_children_or_snapshots_and_otherwis
 }
 
 #[test]
+fn a_mounted_filesystem_on_its_own_is_left_with_every_mount_unless_they_go_too() {
+    let mounts = fake::install();
+    mounts.get().mount_at("tank/w", "/elsewhere");
+    mounts.get().mount_at("tank/w", "/mnt/w");
+    let (zfs, model) = kernel(Model::new(&[("tank", 1), ("tank/w", 2)], &[]));
+    let mut args = DestroyResourceArgs {
+        resource: "tank/w",
+        ..DestroyResourceArgs::default()
+    };
+    assert_eq!(mounts_in_the_way(zfs.destroy_resource(&args)), ["/mnt/w", "/elsewhere"]);
+    assert!(state(&model).resources.contains_key("tank/w"));
+    assert!(state(&model).history().is_empty());
+    assert_eq!(mounts.get().points().len(), 2);
+    args.unmount = true;
+    zfs.destroy_resource(&args).unwrap();
+    assert!(mounts.get().points().is_empty());
+    assert!(!state(&model).resources.contains_key("tank/w"));
+}
+
+#[test]
 fn a_destroy_refused_for_a_child_leaves_the_interrupted_receive_that_the_kernel_would_destroy_first() {
     let _mounts = fake::install();
     let mut model = Model::new(&[("tank", 1), ("tank/t", 2), ("tank/t/%recv", 3), ("tank/t/x", 4)], &[]);
@@ -374,7 +423,7 @@ fn a_long_list_goes_in_order_in_programs_of_the_most_each_takes() {
             point: None,
         })
         .collect();
-    let failed = zfs.destroy_in_programs("tank", &doomed, false, 2).unwrap();
+    let failed = zfs.destroy_in_programs(&doomed, false, 2).unwrap();
     assert!(failed.is_empty());
     assert_eq!(state(&model).programs(), [vec!["tank/a", "tank/b"], vec!["tank/c"]]);
 }
